@@ -1,0 +1,17 @@
+[package]
+name = "soltex-tools"
+description = "Window zones, key remapping, text extractor, batch rename and shortcuts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+soltex-win.workspace = true
+windows.workspace = true
+
+[lints]
+workspace = true

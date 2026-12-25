@@ -1,0 +1,21 @@
+[package]
+name = "soltex-cooling-helper"
+description = "The Windows service that drives motherboard fans"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "SoltexCoolingHelper"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+soltex-win.workspace = true
+windows.workspace = true
+
+[lints]
+workspace = true

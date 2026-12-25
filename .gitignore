@@ -13,3 +13,6 @@ TestResults/
 
 # WPF markup-compile temporary projects
 *_wpftmp.csproj
+
+# Rust
+/target/
