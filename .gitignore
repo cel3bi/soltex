@@ -1,19 +1,6 @@
-.dotnet/
-.vs/
-.idea/
-artifacts/
-.tools/
-bin/
-obj/
-TestResults/
-*.user
-*.suo
-*.nupkg
-*.snupkg
-
-# WPF markup-compile temporary projects
-*_wpftmp.csproj
-
-# Rust
 /target/
 /dist/
+.vs/
+.vscode/
+.idea/
+*.log

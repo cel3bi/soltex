@@ -11,7 +11,7 @@ SHA-256 recorded in the package. Afterwards the script fails unless an ISCC.exe 
 With -GitHubEnv it also writes ISCC=<path> to the file named by GITHUB_ENV, for later workflow steps.
 
 .EXAMPLE
-pwsh eng/installer/get-inno-setup.ps1 -GitHubEnv
+pwsh installer/get-inno-setup.ps1 -GitHubEnv
 #>
 [CmdletBinding()]
 param(
