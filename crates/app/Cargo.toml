@@ -24,6 +24,7 @@ soltex-cooling.workspace = true
 soltex-customize.workspace = true
 soltex-system.workspace = true
 soltex-taskbar.workspace = true
+soltex-tools.workspace = true
 soltex-ui.workspace = true
 soltex-win.workspace = true
 windows = { workspace = true, features = [
@@ -34,6 +35,7 @@ windows = { workspace = true, features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
@@ -44,6 +46,7 @@ windows = { workspace = true, features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

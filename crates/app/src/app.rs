@@ -10,11 +10,14 @@ use soltex_cooling::{CoolingParts, CoolingService, CoolingSettings, CoolingSnaps
 use soltex_customize::{ChangeEngine, DriftMemory, DriftWatcher, PolicyFinding, RestartReminder, SystemChanges, windows_description};
 use soltex_system::{Detail, Monitor, PcFacts, ProtectionSnapshot, Readings, Security, Severity, Watch};
 use soltex_taskbar::{TaskbarService, TaskbarSettings, TaskbarStatus};
+use soltex_tools::{DarkModeSchedule, DarkModeSettings, ToolsCallbacks, ToolsService, ToolsSettings, ToolsSnapshot, WindowsTheme};
 use soltex_ui::Tone;
+
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::hub::{Event, Hub, lock};
 use crate::pages::Administrator;
-use crate::settings::{COOLING, DARK_MODE_SCHEDULE, Destination, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
+use crate::settings::{ACCENT, COOLING, DARK_MODE_SCHEDULE, Destination, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
 
 const MAXIMUM_EVENTS: usize = 200;
 /// What version 1.0 called its one taskbar look.
@@ -55,6 +58,7 @@ pub struct App {
     banner: Mutex<Option<Banner>>,
     changes: OnceLock<Result<Arc<ChangeEngine>, String>>,
     administrator: OnceLock<Arc<dyn Administrator>>,
+    system_changes: OnceLock<Arc<SystemChanges>>,
     /// How often the administrator helper has run.
     administrator_runs: Arc<AtomicU64>,
     /// How often something other than the open page changed Windows settings.
@@ -67,6 +71,9 @@ pub struct App {
     security: Mutex<Option<Arc<Security>>>,
     cooling: Mutex<Option<Arc<CoolingService>>>,
     cooling_helper: OnceLock<Arc<dyn HelperSetup>>,
+    tools: Mutex<Option<Arc<ToolsService>>>,
+    dark_mode: Mutex<Option<DarkModeSchedule>>,
+    notifications: OnceLock<Speaker>,
     /// What the pages show in tests, where nothing reads this PC.
     #[cfg(test)]
     pub made_up: Mutex<MadeUp>,
@@ -82,7 +89,13 @@ pub struct MadeUp {
     pub protection: ProtectionSnapshot,
     pub policies: Vec<PolicyFinding>,
     pub cooling: CoolingSnapshot,
+    pub tools: ToolsSnapshot,
+    /// What the next file dialog answers.
+    pub picked: Vec<PathBuf>,
 }
+
+/// Shows a Windows notification: a title and a line.
+type Speaker = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 /// What the settings file remembers for the watcher.
 struct Memory(Weak<App>);
@@ -115,6 +128,7 @@ impl App {
             banner: Mutex::default(),
             changes: OnceLock::new(),
             administrator: OnceLock::new(),
+            system_changes: OnceLock::new(),
             administrator_runs: Arc::default(),
             changed_elsewhere: AtomicU64::new(0),
             drift: Mutex::default(),
@@ -124,6 +138,9 @@ impl App {
             security: Mutex::default(),
             cooling: Mutex::default(),
             cooling_helper: OnceLock::new(),
+            tools: Mutex::default(),
+            dark_mode: Mutex::default(),
+            notifications: OnceLock::new(),
             #[cfg(test)]
             made_up: Mutex::default(),
             taskbar: Mutex::default(),
@@ -141,6 +158,7 @@ impl App {
         };
         let system = Arc::new(SystemChanges::new(&self.data, self.separate, Arc::new(ran)));
         self.use_administrator(Arc::clone(&system) as Arc<dyn Administrator>);
+        let _ = self.system_changes.set(Arc::clone(&system));
         if let Some(engine) = self.changes() {
             let app = Arc::downgrade(self);
             let found = move || {
@@ -163,12 +181,27 @@ impl App {
                 Severity::Critical => app.show(Tone::Bad, notice.area, notice.text),
             }
         };
-        *lock(&self.security) = Some(Arc::new(Security::start(&self.data, self.separate, self.refresher(), Arc::new(report))));
+        self.use_security(Security::start(&self.data, self.separate, self.refresher(), Arc::new(report)));
         self.use_cooling_helper(Arc::new(WindowsHelperSetup::default()));
         match CoolingService::start(CoolingParts::windows(), self.settings.get(&COOLING), self.refresher()) {
             Ok(service) => *lock(&self.cooling) = Some(Arc::new(service)),
             Err(error) => self.show(Tone::Warn, "Cooling", format!("Fan control could not start: {error}")),
         }
+        let app = Arc::downgrade(self);
+        let message = move |text: &str| {
+            if let Some(app) = app.upgrade() {
+                app.tell("Tools", text);
+            }
+        };
+        let callbacks = ToolsCallbacks { changed: self.refresher(), message: Arc::new(message) };
+        *lock(&self.tools) = Some(Arc::new(ToolsService::start(self.tools_settings(), self.accent(), callbacks)));
+        let app = Arc::downgrade(self);
+        let switched = move || {
+            if let Some(app) = app.upgrade() {
+                app.windows_changed();
+            }
+        };
+        *lock(&self.dark_mode) = Some(DarkModeSchedule::start(self.dark_mode(), Arc::new(WindowsTheme), Arc::new(switched)));
         // A separate profile never takes the real taskbar over from the copy that looks after it.
         if !self.separate {
             let hub = Arc::clone(&self.hub);
@@ -184,7 +217,7 @@ impl App {
     }
 
     /// Draws the open window again, from any thread.
-    fn refresher(&self) -> Arc<dyn Fn() + Send + Sync> {
+    pub fn refresher(&self) -> Arc<dyn Fn() + Send + Sync> {
         let hub = Arc::clone(&self.hub);
         Arc::new(move || hub.send(Event::Refresh))
     }
@@ -203,6 +236,35 @@ impl App {
     /// What changes and undoes Windows settings. `None` when its history can't be opened.
     pub fn changes(&self) -> Option<&Arc<ChangeEngine>> {
         self.changes.get()?.as_ref().ok()
+    }
+
+    /// The De-Windows items, which need an administrator to change.
+    pub fn system_changes(&self) -> Option<&Arc<SystemChanges>> {
+        self.system_changes.get()
+    }
+
+    /// Windows' settings were changed outside their pages: those read them again.
+    pub fn windows_changed(&self) {
+        self.changed_elsewhere.fetch_add(1, Ordering::Relaxed);
+        self.hub.send(Event::Refresh);
+    }
+
+    /// Gives every service what the settings file says now.
+    pub fn follow_settings(&self) {
+        if let Some(cooling) = self.cooling() {
+            cooling.apply(self.settings.get(&COOLING));
+        }
+        if let Some(tools) = self.tools() {
+            tools.apply(self.tools_settings());
+            tools.set_accent(self.accent());
+        }
+        if let Some(schedule) = lock(&self.dark_mode).as_ref() {
+            schedule.apply(self.dark_mode());
+        }
+        if let Some(taskbar) = lock(&self.taskbar).as_ref() {
+            taskbar.apply(self.taskbar());
+        }
+        self.hub.send(Event::SystemLook);
     }
 
     pub fn use_audio(&self, audio: Audio) {
@@ -225,6 +287,10 @@ impl App {
             return Arc::new(lock(&self.made_up).readings.clone());
         }
         lock(&self.monitor).as_ref().map(Monitor::snapshot).unwrap_or_default()
+    }
+
+    pub fn use_security(&self, security: Security) {
+        *lock(&self.security) = Some(Arc::new(security));
     }
 
     /// Protection, file checks and remote help. `None` before [`Self::start`] and while quitting.
@@ -289,6 +355,84 @@ impl App {
 
     pub fn cooling_helper(&self) -> Option<Arc<dyn HelperSetup>> {
         self.cooling_helper.get().cloned()
+    }
+
+    /// The shortcuts, zones, remapped keys and keep awake. `None` before [`Self::start`] and while quitting.
+    pub fn tools(&self) -> Option<Arc<ToolsService>> {
+        lock(&self.tools).clone()
+    }
+
+    pub fn tools_snapshot(&self) -> ToolsSnapshot {
+        #[cfg(test)]
+        if lock(&self.tools).is_none() {
+            return lock(&self.made_up).tools;
+        }
+        self.tools().map(|tools| tools.snapshot()).unwrap_or_default()
+    }
+
+    pub fn tools_settings(&self) -> ToolsSettings {
+        self.settings.part()
+    }
+
+    /// Saves the choice and follows it from now on.
+    pub fn set_tools(&self, settings: ToolsSettings) {
+        if let Err(error) = self.settings.set_part(&settings, &[]) {
+            self.show(Tone::Warn, "Settings", format!("Your choice could not be saved: {error}"));
+        }
+        if let Some(tools) = self.tools() {
+            tools.apply(self.tools_settings());
+        }
+    }
+
+    /// Light and dark by the time of day.
+    pub fn dark_mode(&self) -> DarkModeSettings {
+        self.settings.part()
+    }
+
+    pub fn set_dark_mode(&self, settings: DarkModeSettings) {
+        if let Err(error) = self.settings.set_part(&settings, &[]) {
+            self.show(Tone::Warn, "Settings", format!("Your choice could not be saved: {error}"));
+        }
+        if let Some(schedule) = lock(&self.dark_mode).as_ref() {
+            schedule.apply(self.dark_mode());
+        }
+    }
+
+    /// Why Windows couldn't be switched.
+    pub fn dark_mode_problem(&self) -> Option<String> {
+        lock(&self.dark_mode).as_ref().and_then(|schedule| schedule.snapshot().problem)
+    }
+
+    /// 0xRRGGBB, for what Soltex draws outside its own window.
+    fn accent(&self) -> u32 {
+        let color = crate::system::accent(&self.settings.get(&ACCENT)).on_dark();
+        u32::from_be_bytes([0, color.r(), color.g(), color.b()])
+    }
+
+    /// "#RRGGBB", or the name of a preset.
+    pub fn set_accent(&self, accent: String) {
+        self.set(&ACCENT, accent);
+        if let Some(tools) = self.tools() {
+            tools.set_accent(self.accent());
+        }
+    }
+
+    pub fn use_notifications(&self, speaker: impl Fn(&str, &str) + Send + Sync + 'static) {
+        let _ = self.notifications.set(Box::new(speaker));
+    }
+
+    /// Says something about what was just done outside the window: in the window when that is in front, and as a Windows
+    /// notification when it isn't.
+    pub fn tell(&self, area: &str, text: &str) {
+        let window = self.window.load(Ordering::Relaxed);
+        let in_front = window != 0 && unsafe { GetForegroundWindow() }.0 as isize == window;
+        match self.notifications.get().filter(|_| !in_front) {
+            Some(speaker) => {
+                self.log(Tone::Info, area, text);
+                speaker("Soltex", text);
+            }
+            None => self.show(Tone::Good, area, text),
+        }
     }
 
     pub fn use_administrator(&self, administrator: Arc<dyn Administrator>) {
@@ -401,6 +545,10 @@ impl App {
         drop(taskbar);
         let audio = lock(&self.audio).take();
         drop(audio);
+        let schedule = lock(&self.dark_mode).take();
+        drop(schedule);
+        let tools = lock(&self.tools).take();
+        drop(tools);
         let cooling = lock(&self.cooling).take();
         drop(cooling);
         let security = lock(&self.security).take();

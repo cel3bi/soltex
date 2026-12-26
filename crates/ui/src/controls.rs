@@ -109,6 +109,8 @@ impl<'a> Button<'a> {
         let hot = hot(ui, &response);
         let pressed = response.is_pointer_button_down_on();
         let (fill, edge, ink) = match self.kind {
+            // Faded, the accent's own text can't be read.
+            Kind::Primary if !ui.is_enabled() => (p.control, p.edge, p.text),
             Kind::Primary => (mix(p.accent, p.accent_hover, hot), Color32::TRANSPARENT, p.on_accent),
             Kind::Normal => (mix(p.control, p.control_hover, hot), p.edge, p.text),
             Kind::Danger => (mix(p.control, p.control_hover, hot), p.edge, p.bad),
@@ -537,6 +539,47 @@ pub fn swatches(ui: &mut Ui, name: &str, chosen: &mut Option<usize>, choices: &[
     group
 }
 
+/// A choice between small pictures, each with its name under it. `draw` paints one in the color it is given.
+pub fn tiles<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut T,
+    choices: &[(T, &str)],
+    size: Vec2,
+    draw: impl Fn(&egui::Painter, Rect, T, Color32),
+) -> Response {
+    let p = Palette::of(ui);
+    let below = 22.0;
+    let row = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
+        let mut changed = false;
+        for (index, (choice, label)) in choices.iter().enumerate() {
+            let (rect, response) = ui.allocate_exact_size(size + vec2(0.0, below), Sense::click());
+            let selected = *value == *choice;
+            response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, format!("{name}: {label}")));
+            let picture = Rect::from_min_size(rect.min, size);
+            let hot = hot(ui, &response);
+            let edge = if selected { p.accent } else { mix(p.edge, p.muted, hot) };
+            ui.painter().rect(picture, RADIUS, dim(ui, p.control), Stroke::new(if selected { 1.5 } else { 1.0 }, edge), StrokeKind::Inside);
+            draw(ui.painter(), picture.shrink(6.0), *choice, dim(ui, if selected { p.accent } else { mix(p.muted, p.text, hot) }));
+            let color = if selected { p.bright } else { p.muted };
+            let at = pos2(picture.center().x, rect.bottom());
+            ui.painter().text(at, Align2::CENTER_BOTTOM, *label, fonts::regular(fonts::SMALL), dim(ui, color));
+            focus_ring(ui, &response, picture);
+            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && !selected {
+                *value = choices[index].0;
+                changed = true;
+            }
+        }
+        changed
+    });
+    let mut response = row.response;
+    if row.inner {
+        response.mark_changed();
+    }
+    response
+}
+
 /// Opens a picker for any colour. `changed()` is set each time the colour moves.
 pub fn color_button(ui: &mut Ui, name: &str, color: &mut Color32) -> Response {
     let mut response = icon_button(ui, icon::PALETTE, name);
@@ -564,16 +607,24 @@ pub fn secret_field(ui: &mut Ui, name: &str, text: &mut String, hint: &str, widt
 fn field(ui: &mut Ui, name: &str, text: &mut String, hint: &str, width: f32, secret: bool) -> Response {
     let p = Palette::of(ui);
     let width = width.min(ui.available_width().max(60.0));
-    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), Sense::hover());
+    let (rect, whole) = ui.allocate_exact_size(vec2(width, CONTROL_HEIGHT), Sense::click());
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    let inner = Rect::from_center_size(rect.center(), vec2(width - 22.0, line));
     let edit = egui::TextEdit::singleline(text)
         .hint_text(egui::RichText::new(hint).color(p.muted))
         .password(secret)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .align(Align2::LEFT_CENTER)
+        .desired_width(inner.width())
         .text_color(p.bright);
     let background = ui.painter().add(egui::Shape::Noop);
-    let response = ui.put(rect.shrink2(vec2(11.0, 2.0)), edit).accessible_name(name);
+    // Beside the row it stands in, so that the row goes on after the box and not after the words in it.
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
+    let response = inside.add(edit).accessible_name(name);
+    if whole.on_hover_cursor(CursorIcon::Text).clicked() {
+        response.request_focus();
+    }
     let edge = if response.has_focus() {
         p.accent
     } else if response.hovered() {
@@ -612,9 +663,8 @@ pub fn nav_item(ui: &mut Ui, glyph: &str, label: &str, selected: bool, compact: 
 pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[(T, &str)]) -> bool {
     let p = Palette::of(ui);
     let mut changed = false;
-    let top = ui.cursor().top();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 20.0;
+    let row = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(20.0, 0.0);
         for (choice, text) in choices {
             let selected = *value == *choice;
             let font = if selected { fonts::semibold(fonts::BODY) } else { fonts::regular(fonts::BODY) };
@@ -634,8 +684,7 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, choices: &[(T, &str
             }
         }
     });
-    let y = top + 34.0;
-    ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, p.line));
+    ui.painter().hline(ui.max_rect().x_range(), row.response.rect.bottom(), Stroke::new(1.0, p.line));
     ui.add_space(8.0);
     changed
 }

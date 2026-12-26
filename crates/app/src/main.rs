@@ -4,6 +4,7 @@
 mod app;
 mod args;
 mod crash;
+mod dialogs;
 mod hub;
 mod instance;
 mod job;
@@ -91,6 +92,9 @@ fn start(options: &args::Options) -> Result<ExitCode, String> {
     app.welcome();
     let menu = Arc::clone(&app);
     let tray = Tray::start(Arc::clone(&hub), move || tray_menu(&menu));
+    if let Some(tray) = &tray {
+        app.use_notifications(tray.speaker());
+    }
 
     let first = if options.audio { Some((Destination::Audio, None)) } else { None };
     // With no tray icon a hidden start would leave nothing to click.

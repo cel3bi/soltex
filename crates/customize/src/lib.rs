@@ -32,7 +32,7 @@ mod value;
 mod windows_info;
 
 pub use catalog::{Choice, Group, PolicyHint, Setting, TakesEffect, Target, setting, settings};
-pub use drift::{DriftMemory, DriftReport, DriftSnapshot, DriftWatcher, PutBack, normalize_ids};
+pub use drift::{DriftMemory, DriftReport, DriftSnapshot, DriftWatcher, PutBack, normalize_ids, set_by_schedule};
 pub use engine::{
     BLOCKED_BY_WINDOWS, ChangeEngine, ChangeOutcome, ChangeResult, HistoryEntry, ProfileState, SettingState, UndoOutcome, UndoResult,
 };

@@ -3066,6 +3066,7 @@ dependencies = [
  "soltex-customize",
  "soltex-system",
  "soltex-taskbar",
+ "soltex-tools",
  "soltex-ui",
  "soltex-win",
  "windows 0.101.0",
@@ -3193,7 +3194,6 @@ dependencies = [
 name = "soltex-vigil"
 version = "2.0.0"
 dependencies = [
- "serde",
  "serde_json",
  "soltex-win",
  "windows 0.101.0",

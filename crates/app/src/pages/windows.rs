@@ -13,11 +13,12 @@ use soltex_ui::{Palette, Row, Tone, icon, icon_button, link, page, section, segm
 
 use super::Page;
 use super::explorer::ExplorerReminder;
+use super::extras::{self, Extras};
 use super::taskbar::{self, TaskbarPanel};
 use crate::app::App;
 use crate::job::Job;
 use crate::search::Entry;
-use crate::settings::Destination;
+use crate::settings::{DARK_MODE_SCHEDULE, Destination};
 use crate::system;
 
 #[derive(Clone, Copy)]
@@ -55,6 +56,9 @@ pub struct WindowsPage {
     /// The row whose Undo button was used from the keyboard and is gone now: its control takes the keyboard.
     keyboard_to: Option<&'static str>,
     taskbar: TaskbarPanel,
+    extras: Extras,
+    /// Automatic dark mode sets two of the rows.
+    scheduled: bool,
 }
 
 fn page_of(page: Destination) -> Option<customize::Page> {
@@ -140,8 +144,9 @@ impl WindowsPage {
     fn row(&mut self, ui: &mut Ui, setting: &'static Setting, uri: Option<&str>, last: bool) {
         let Some(state) = self.states.get(setting.id) else { return };
         let p = Palette::of(ui);
-        let (enabled, blocked, can_undo) = (state.enabled(false), state.blocked_by_windows, state.can_undo);
-        let state_note = state.row_note(false);
+        let scheduled = self.scheduled && customize::set_by_schedule(setting);
+        let (enabled, blocked, can_undo) = (state.enabled(scheduled), state.blocked_by_windows, state.can_undo);
+        let state_note = state.row_note(scheduled);
         // What just happened comes first; a refusal already says so itself.
         let (color, text) = match (self.notes.get(setting.id), state_note) {
             (Some((tone, text)), note) if !blocked => {
@@ -193,6 +198,9 @@ impl WindowsPage {
             Panel::TaskbarLook => self.taskbar.look(ui, app),
             Panel::TaskbarDetails => self.taskbar.details(ui, app),
             Panel::AutoHide => self.taskbar.behavior(ui, app),
+            Panel::StartFolders => self.extras.start_folders(ui, app),
+            Panel::DarkModeSchedule => Extras::dark_mode(ui, app),
+            Panel::PointerScheme => self.extras.pointer(ui, app),
             _ => {}
         }
     }
@@ -259,7 +267,8 @@ fn choices(ui: &mut Ui, setting: &Setting, choice: &mut Option<usize>) -> Respon
 
 /// A section is left out while nothing in it can be shown.
 fn has_content(section: &Section) -> bool {
-    !section.settings.is_empty() || matches!(section.panel, Some(Panel::TaskbarLook | Panel::TaskbarDetails | Panel::AutoHide))
+    let desktop = matches!(section.panel, Some(Panel::DesktopGroups | Panel::DesktopWidgets | Panel::DesktopLayout | Panel::LiveWallpaper));
+    !section.settings.is_empty() || (section.panel.is_some() && !desktop)
 }
 
 impl Page for WindowsPage {
@@ -275,13 +284,16 @@ impl Page for WindowsPage {
             self.notes.clear();
             self.keyboard_to = None;
             self.refresh(app, windows);
+            self.extras.refresh(app, destination);
             self.taskbar.read_auto_hide(app);
         } else if (focused && !self.focused) || self.seen != app.changed_elsewhere() {
             // Another app or Windows Settings may have changed something.
             self.refresh(app, windows);
+            self.extras.refresh(app, destination);
             self.taskbar.read_auto_hide(app);
         }
         (self.focused, self.seen) = (focused, app.changed_elsewhere());
+        self.scheduled = app.settings.get(&DARK_MODE_SCHEDULE);
         self.work_through(app, windows);
 
         let uri = windows.settings_uri();
@@ -308,6 +320,7 @@ impl Page for WindowsPage {
 
     fn entries(&self) -> Vec<Entry> {
         let mut entries = taskbar::entries();
+        entries.extend(extras::entries());
         for destination in PAGES {
             let Some(page) = page_of(destination) else { continue };
             for section in page.sections() {

@@ -336,3 +336,46 @@ fn home_shows_readings_protection_and_what_this_pc_is() {
     let mut narrow = window(vec2(460.0, 1500.0), still(), Some(Destination::MyPc), prepare);
     narrow.shot("page-home-narrow");
 }
+
+#[test]
+fn a_setup_is_exported_and_taken_over_again() {
+    use crate::settings::{THEME, ThemePreference};
+    let (mut window, _) = open(Destination::Settings, &[]);
+    let file = window.app.data.join("setup.json");
+    window.app.set(&THEME, ThemePreference::Light);
+    lock(&window.app.made_up).picked = vec![file.clone()];
+    window.click(Role::Button, "Export your setup");
+    window.until("the export", |w| w.app.banner().is_some_and(|banner| banner.text.starts_with("Saved")));
+    window.app.set(&THEME, ThemePreference::Dark);
+
+    lock(&window.app.made_up).picked = vec![file.clone()];
+    window.click(Role::Button, "Import a setup");
+    window.until("the question", |w| w.has(Role::Button, "Import"));
+    window.shot("page-settings-import");
+    window.click(Role::Button, "Cancel");
+    assert_eq!(window.app.settings.get(&THEME), ThemePreference::Dark, "no means no");
+
+    lock(&window.app.made_up).picked = vec![file];
+    window.click(Role::Button, "Import a setup");
+    window.until("the question", |w| w.has(Role::Button, "Import"));
+    window.click(Role::Button, "Import");
+    window.until("the import", |w| w.app.banner().is_some_and(|banner| banner.text.starts_with("Imported")));
+    assert_eq!(window.app.settings.get(&THEME), ThemePreference::Light);
+    assert!(window.app.data.join("Settings").join("app-settings-v1.before-import.json").exists());
+}
+
+#[test]
+fn automatic_dark_mode_has_two_times_and_takes_over_two_rows() {
+    let (mut window, _) = open(Destination::Appearance, &[]);
+    assert!(!window.has(Role::ComboBox, "Light from"));
+    window.click(Role::Switch, "Switch between light and dark by time of day");
+    assert!(window.app.dark_mode().on);
+    window.view.get_by_role_and_label(Role::ComboBox, "Dark from").scroll_to_me();
+    window.view.run();
+    window.shot("page-appearance-dark-mode");
+    let before = window.app.dark_mode();
+    window.click(Role::ComboBox, "Dark from");
+    window.click(Role::ListBoxOption, &before.light_from.label());
+    assert_eq!(window.app.dark_mode(), before, "both can't be the same");
+    assert_eq!(window.view.query_all_by_label_contains("Set by automatic dark mode").count(), 2);
+}

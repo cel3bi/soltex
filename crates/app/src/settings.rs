@@ -135,10 +135,6 @@ impl Store {
         Self { path, state: Mutex::new(State { values, problem, copy }) }
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// What went wrong when the settings were loaded, and where a copy is.
     pub fn problem(&self) -> Option<(String, Option<PathBuf>)> {
         let state = lock(&self.state);
@@ -202,6 +198,16 @@ impl Store {
     /// Every value, for exporting.
     pub fn all(&self) -> Map<String, Value> {
         lock(&self.state).values.clone()
+    }
+
+    /// Keeps the file as it is now next to itself. `None` when there is nothing to keep.
+    pub fn keep_copy(&self, suffix: &str) -> io::Result<Option<PathBuf>> {
+        let copy = self.path.with_extension(format!("{suffix}.json"));
+        match fs::copy(&self.path, &copy) {
+            Ok(_) => Ok(Some(copy)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Replaces every value, for importing.

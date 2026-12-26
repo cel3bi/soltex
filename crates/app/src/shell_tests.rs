@@ -1,4 +1,5 @@
-//! The whole window, drawn off screen. Set SOLTEX_SHOTS to a folder to look at the pictures.
+//! The whole window, drawn off screen. Set SOLTEX_SHOTS to a folder to look at the pictures, and add
+//! `-- --test-threads=1`: Windows' software renderer crashes when several tests draw with it at once.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

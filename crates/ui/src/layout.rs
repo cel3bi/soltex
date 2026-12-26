@@ -172,8 +172,9 @@ impl<'a> Row<'a> {
             y += height;
         }
         response.widget_info(|| {
-            let text = if self.hint.is_empty() { self.title.to_owned() } else { format!("{}. {}", self.title, self.hint) };
-            WidgetInfo::labeled(Role::Label, true, text)
+            let status = self.status.map_or("", |(_, text)| text);
+            let parts: Vec<&str> = [self.title, self.hint, status].into_iter().filter(|part| !part.is_empty()).collect();
+            WidgetInfo::labeled(Role::Label, true, parts.join(". "))
         });
 
         // The first time at a width, the control is measured with all the room there is: it may make do with less.
@@ -356,6 +357,11 @@ fn reveal_id() -> Id {
 
 /// Asks before something big. `None` while the question is open.
 pub fn confirm(ctx: &egui::Context, title: &str, text: &str, action: &str, danger: bool) -> Option<bool> {
+    ask(ctx, title, text, action, "Cancel", danger)
+}
+
+/// As [`confirm`], for a question whose no does something too. Escape means no.
+pub fn ask(ctx: &egui::Context, title: &str, text: &str, action: &str, other: &str, danger: bool) -> Option<bool> {
     let p = Palette::from_ctx(ctx);
     let id = egui::Id::unique("confirm");
     let first = !ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
@@ -372,7 +378,7 @@ pub fn confirm(ctx: &egui::Context, title: &str, text: &str, action: &str, dange
             ui.add(egui::Label::new(egui::RichText::new(text).font(fonts::regular(fonts::BODY)).color(p.text)).wrap());
             ui.add_space(20.0);
             ui.allocate_ui_with_layout(vec2(width, crate::theme::CONTROL_HEIGHT), Layout::right_to_left(Align::Center), |ui| {
-                let cancel = controls::Button::new("Cancel").show(ui);
+                let cancel = controls::Button::new(other).show(ui);
                 let go = controls::Button::new(action);
                 let go = if danger { go.danger() } else { go.primary() }.show(ui);
                 if first {

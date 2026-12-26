@@ -20,6 +20,11 @@ const CHECK_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 /// What the dark mode schedule switches on purpose.
 const SCHEDULED: [&str; 2] = ["appearance.apps", "appearance.windows"];
 
+/// Automatic dark mode sets this one while it is on.
+pub fn set_by_schedule(setting: &Setting) -> bool {
+    SCHEDULED.contains(&setting.id)
+}
+
 /// What the app's settings file remembers for the watcher. Called from any thread.
 pub trait DriftMemory: Send + Sync {
     /// The differences the user already answered (`ReportedDrift`).
@@ -253,7 +258,7 @@ impl Shared {
         let found = self.system.inspector().map(|system| {
             let mut settings = self.settings.drifted();
             if self.memory.dark_mode_schedule() {
-                settings.retain(|setting| !SCHEDULED.contains(&setting.id));
+                settings.retain(|setting| !set_by_schedule(setting));
             }
             DriftReport { settings, items: system.drifted() }
         });

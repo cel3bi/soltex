@@ -82,20 +82,28 @@ impl Tray {
 
     /// A Windows notification.
     pub fn say(&self, title: &str, text: &str) {
-        lock(&self.messages).push((title.to_owned(), text.to_owned()));
-        self.post(MESSAGE);
+        self.speaker()(title, text);
     }
 
-    fn post(&self, message: u32) {
-        unsafe {
-            let _ = PostMessageW(Some(HWND(self.window as *mut _)), message, WPARAM(0), LPARAM(0));
+    /// As [`Self::say`], from any thread and for as long as anyone likes: without the icon it does nothing.
+    pub fn speaker(&self) -> impl Fn(&str, &str) + Send + Sync + 'static {
+        let (window, messages) = (self.window, Arc::clone(&self.messages));
+        move |title, text| {
+            lock(&messages).push((title.to_owned(), text.to_owned()));
+            post(window, MESSAGE);
         }
+    }
+}
+
+fn post(window: isize, message: u32) {
+    unsafe {
+        let _ = PostMessageW(Some(HWND(window as *mut _)), message, WPARAM(0), LPARAM(0));
     }
 }
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        self.post(WM_CLOSE);
+        post(self.window, WM_CLOSE);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

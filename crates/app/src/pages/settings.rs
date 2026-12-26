@@ -6,6 +6,7 @@ use egui::{Color32, Ui};
 use soltex_ui::{Accent, Button, Palette, Row, Slider, Tone, fonts, hint, icon, page, section, segmented, select, swatches};
 
 use super::Page;
+use super::setup::{self, SetupPanel};
 use crate::app::App;
 use crate::search::Entry;
 use crate::settings::{
@@ -30,13 +31,14 @@ pub struct SettingsPage {
     /// The slider's own value while it is dragged: resizing the window's text under the pointer would make it jump.
     scale: Option<f32>,
     pages_open: bool,
+    setup: SetupPanel,
 }
 
 impl SettingsPage {
     pub fn new(app: &Arc<App>) -> Self {
         let startup = Startup::new();
         let state = if app.separate { State::Off } else { startup.state() };
-        Self { startup, state, windows: system::windows_name(), scale: None, pages_open: false }
+        Self { startup, state, windows: system::windows_name(), scale: None, pages_open: false, setup: SetupPanel::default() }
     }
 
     fn look(&mut self, ui: &mut Ui, app: &Arc<App>) {
@@ -55,7 +57,7 @@ impl SettingsPage {
             let current = system::accent(&app.settings.get(&ACCENT));
             let mut custom = shown(current);
             if soltex_ui::color_button(ui, "Custom accent color", &mut custom).changed() {
-                app.set(&ACCENT, format!("#{:02X}{:02X}{:02X}", custom.r(), custom.g(), custom.b()));
+                app.set_accent(format!("#{:02X}{:02X}{:02X}", custom.r(), custom.g(), custom.b()));
             }
             let mut chosen = Accent::PRESETS.iter().position(|accent| *accent == current);
             if chosen.is_none() {
@@ -65,7 +67,7 @@ impl SettingsPage {
             if swatches(ui, "Accent color", &mut chosen, &choices).changed()
                 && let Some(accent) = chosen.and_then(|index| Accent::PRESETS.get(index))
             {
-                app.set(&ACCENT, accent.name().to_owned());
+                app.set_accent(accent.name().to_owned());
             }
         });
         Row::new("Text and control size").show(ui, |ui| {
@@ -194,6 +196,7 @@ impl Page for SettingsPage {
                 self.look(ui, app);
                 self.starting(ui, app);
                 self.shown_pages(ui, app);
+                self.setup.ui(ui, app);
                 shortcuts(ui);
                 data(ui, app);
                 events(ui, app);
@@ -218,6 +221,7 @@ impl Page for SettingsPage {
             entry("Start page", "Starting and closing", "home page default"),
             entry("Ask before quitting while audio is running", "Starting and closing", "quit exit close"),
             entry("Show or hide pages", "Pages", "hide menu sidebar navigation"),
+            entry(setup::TITLE, "Your setup", "backup restore save profile transfer another pc settings file"),
             entry("Keyboard shortcuts", "Keyboard shortcuts", "hotkeys keys"),
             entry("Privacy and data", "Privacy and data", "logs crash reports folder telemetry"),
             entry("Recent events", "Recent events", "errors problems log"),
