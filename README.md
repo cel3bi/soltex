@@ -59,7 +59,6 @@ Soltex is not code-signed yet, so Windows SmartScreen may warn you the first tim
 - Lock the PC when you step away while everything keeps running: screens go black, and any key brings up the PIN box.
 - A wrong PIN can start a countdown with a loud alarm, a camera recording and an alert to your phone.
 - A second process watches the lock. If anything goes wrong, the normal Windows lock takes over, so you can always sign in.
-- Optional: sign in to Windows with the same PIN, kept in the PC's TPM chip.
 
 **Cooling**, inspired by [liquidctl](https://github.com/liquidctl/liquidctl) and [Fan Control](https://github.com/Rem0o/FanControl.Releases)
 - Quiet, Balanced and Performance presets, or draw your own curves for the pump, radiator and case fans.

@@ -18,7 +18,12 @@ try {
     if ($LASTEXITCODE) { throw 'cargo metadata failed.' }
     $version = ($metadata.packages | Where-Object name -eq 'soltex-app').version
 
-    cargo build --release --locked -p soltex-app -p soltex-taskbar-helper -p soltex-cooling-helper -p soltex-vigil-signin -p soltex-vigil-cover
+    # Panic messages name source files. Without this they would hold the folders of whoever built it.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $flags = @($env:RUSTFLAGS -split ' ' | Where-Object { $_ }) + "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$root=soltex"
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
+
+    cargo build --release --locked -p soltex-app -p soltex-taskbar-helper -p soltex-cooling-helper
     if ($LASTEXITCODE) { throw 'The build failed.' }
 
     $dist = Join-Path $root 'dist'
@@ -27,7 +32,7 @@ try {
     if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $app | Out-Null
     $built = Join-Path $metadata.target_directory 'release'
-    foreach ($file in 'Soltex.exe', 'SoltexTaskbar.dll', 'SoltexCoolingHelper.exe', 'VigilSignIn.dll', 'VigilCover.exe') {
+    foreach ($file in 'Soltex.exe', 'SoltexTaskbar.dll', 'SoltexCoolingHelper.exe') {
         Copy-Item -LiteralPath (Join-Path $built $file) -Destination $app
     }
     Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $app 'LICENSE.txt')

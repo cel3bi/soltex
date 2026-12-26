@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "THIRD-PARTY-NOTICES.txt"
-SHIPPED = {"soltex-app", "soltex-taskbar-helper", "soltex-cooling-helper", "soltex-vigil-signin", "soltex-vigil-cover"}
+SHIPPED = {"soltex-app", "soltex-taskbar-helper", "soltex-cooling-helper"}
 TARGET = "x86_64-pc-windows-msvc"
 # In the order they are chosen when a library offers several.
 COMPATIBLE = [

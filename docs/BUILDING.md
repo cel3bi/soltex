@@ -44,7 +44,7 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-The tests change no Windows setting, device or running program, play no sound and show no window. They work on a PC you are using and on one without a sound card, coolers or a TPM.
+The tests change no Windows setting, device or running program, play no sound and show no window. They work on a PC you are using and on one without a sound card or coolers.
 
 Set `SOLTEX_SHOTS` to a folder to keep pictures of every page and control the tests draw:
 

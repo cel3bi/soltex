@@ -102,7 +102,7 @@ function Get-RunValue {
 }
 
 function Assert-Installed {
-    foreach ($file in 'Soltex.exe', 'SoltexTaskbar.dll', 'SoltexCoolingHelper.exe', 'VigilSignIn.dll', 'VigilCover.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'README.txt') {
+    foreach ($file in 'Soltex.exe', 'SoltexTaskbar.dll', 'SoltexCoolingHelper.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'README.txt') {
         if (-not (Test-Path -LiteralPath (Join-Path $dir $file) -PathType Leaf)) { throw "Not installed: $file" }
     }
     if (-not (Test-Path -LiteralPath $shortcut)) { throw 'The Start menu shortcut is missing.' }

@@ -16,8 +16,9 @@ Examples of what we want to hear about:
 - untrusted file names, paths or file contents reaching PowerShell as code, or escaping a folder Soltex writes to;
 - quarantine restore or the allow list being abused to overwrite files or trust unintended content;
 - Soltex weakening or misreporting the antivirus product registered with Windows;
-- the taskbar or audio helper being loaded or controlled by another user or process.
+- the taskbar, audio or cooling helper being loaded or controlled by another user or process;
+- a way past the Vigil lock that doesn't need another disk, special hardware or a program already running as you.
 
 Do not include live malware in reports or pull requests. The standard EICAR test string is fine.
 
-The threat model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+[docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) describes what Soltex protects and how.

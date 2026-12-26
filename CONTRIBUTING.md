@@ -22,4 +22,4 @@ Thanks for your interest in Soltex. It is released under the [GNU General Public
 - No telemetry and no network traffic the person didn't ask for.
 - Tests never change real Windows settings, devices or running programs. Put those behind a trait and test with a fake.
 - Colors, sizes and controls come from `crates/ui`. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
-- Treat files, paths and anything read from disk or the network as untrusted. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+- Treat files, paths and anything read from disk or the network as untrusted. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
