@@ -36,6 +36,8 @@ pub struct Facts {
     pub no_password: bool,
     /// Locks when the person signs in to Windows.
     pub at_sign_in: bool,
+    /// A shortcut on the desktop locks.
+    pub shortcut: bool,
     /// Vigil's own sign-in to Windows is on this PC, and takes the same PIN.
     pub signs_in: bool,
 }
@@ -148,6 +150,7 @@ impl App {
             battery: soltex_vigil::has_battery(),
             no_password: soltex_vigil::no_windows_password(),
             at_sign_in: soltex_vigil::locks_at_sign_in(),
+            shortcut: soltex_vigil::has_desktop_shortcut(),
             signs_in: soltex_vigil::signin::is_installed(),
         }
     }

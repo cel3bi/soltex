@@ -36,6 +36,7 @@ mod scene;
 mod secret;
 mod sentinel;
 mod session;
+mod shortcut;
 pub mod signin;
 mod siren;
 mod sound;
@@ -71,6 +72,7 @@ pub use preview::{Image, PreviewState, render_preview};
 pub use recordings::{Recording, kept, recordings};
 pub use secret::{MAX_PASSWORD, MAX_PIN, MIN_PASSWORD, MIN_PIN, PinCheck, problem};
 pub use session::SettingsSession;
+pub use shortcut::{has_desktop_shortcut, set_desktop_shortcut};
 pub use siren::AlarmParts;
 pub use speech::{USUAL_WORDS, Voice, prepare_speech, voices};
 #[cfg(not(test))]

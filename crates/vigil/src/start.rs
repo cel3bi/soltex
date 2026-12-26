@@ -29,7 +29,7 @@ use crate::world::World;
 
 /// What every command line for [`run_lock`] starts with.
 pub const VIGIL_ARGUMENT: &str = "--vigil";
-const LOCK: &str = "--lock";
+pub(crate) const LOCK: &str = "--lock";
 pub(crate) const STARTUP: &str = "--startup";
 const TRY: &str = "--try";
 const TRY_ALARM: &str = "--try-alarm";

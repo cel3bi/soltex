@@ -106,6 +106,10 @@ Type: filesandordirs; Name: "{app}\tr"; Check: HasDotNetVersion
 Type: filesandordirs; Name: "{app}\zh-Hans"; Check: HasDotNetVersion
 Type: filesandordirs; Name: "{app}\zh-Hant"; Check: HasDotNetVersion
 
+[UninstallDelete]
+; Made by "Desktop shortcut that locks" on the Vigil page (crates/vigil/src/shortcut.rs).
+Type: files; Name: "{userdesktop}\Lock with Vigil.lnk"
+
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

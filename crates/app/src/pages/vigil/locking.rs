@@ -5,7 +5,7 @@ use std::sync::Arc;
 use egui::{Key, Ui};
 use soltex_ui::{Button, Palette, Row, Tone, hint, inset, link, notice, section, select};
 use soltex_vigil::config::{ATTEMPTS, COUNTDOWN, Credential, ExpiryAction, SettingsGroup, TriggerAction};
-use soltex_vigil::{Hotkey, SettingsSession, set_locks_at_sign_in};
+use soltex_vigil::{Hotkey, SettingsSession, set_desktop_shortcut, set_locks_at_sign_in};
 
 use super::desk::Desk;
 use super::gate::{Chosen, SecretForm};
@@ -18,6 +18,7 @@ use crate::vigil::{AREA, Facts};
 
 const KEYS: &str = "Keys that lock";
 const BY_ITSELF: &str = "Lock by itself";
+const SHORTCUT: &str = "Desktop shortcut that locks";
 const AT_SIGN_IN: &str = "Lock when I sign in to Windows";
 const AWAKE: &str = "Keep the PC awake";
 const REMOTE: &str = "Let RustDesk in while it's locked";
@@ -36,6 +37,7 @@ pub fn entries() -> Vec<Entry> {
     vec![
         entry(Tab::Lock, KEYS, "hotkey shortcut lock ctrl alt l"),
         entry(Tab::Lock, BY_ITSELF, "auto lock idle minutes away walk"),
+        entry(Tab::Lock, SHORTCUT, "icon button click"),
         entry(Tab::Lock, AT_SIGN_IN, "startup start login boot"),
         entry(Tab::Lock, AWAKE, "sleep screen off"),
         entry(Tab::Lock, REMOTE, "remote desktop phone"),
@@ -128,6 +130,16 @@ impl LockTab {
     fn when(&mut self, ui: &mut Ui, app: &Arc<App>, desk: &mut Desk, facts: &Facts) -> bool {
         section(ui, "When it locks", "");
         self.keys(ui, app, desk);
+        let mut changed = false;
+        let mut on = facts.shortcut;
+        ui.add_enabled_ui(!app.separate, |ui| {
+            if Row::new(SHORTCUT).switch(ui, &mut on) {
+                if let Err(problem) = set_desktop_shortcut(&desk.home, on) {
+                    app.show(Tone::Warn, AREA, problem);
+                }
+                changed = true;
+            }
+        });
         let now = desk.config.auto_lock_minutes;
         let mut minutes = vec![0, 1, 2, 3, 5, 10, 15, 30, 60, 120, 240];
         if !minutes.contains(&now) {
@@ -148,7 +160,6 @@ impl LockTab {
             desk.set(BY_ITSELF, move |config| config.auto_lock_minutes = chosen);
         }
         let mut on = facts.at_sign_in;
-        let mut changed = false;
         ui.add_enabled_ui(!app.separate, |ui| {
             if Row::new(AT_SIGN_IN).switch(ui, &mut on) {
                 if let Err(problem) = set_locks_at_sign_in(&desk.home, on) {
