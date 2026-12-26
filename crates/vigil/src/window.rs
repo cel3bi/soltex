@@ -6,20 +6,20 @@ use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GWL_EXSTYLE, GetForegroundWindow, GetSystemMetrics,
-    GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, HTCLIENT, HWND_TOPMOST, IsWindowVisible, LWA_ALPHA,
-    RegisterClassExW, SC_CLOSE, SC_KEYMENU, SC_MINIMIZE, SM_SHUTTINGDOWN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos,
-    SwitchToThisWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_EX_STYLE, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-    WM_PAINT, WM_POINTERDOWN, WM_SETCURSOR, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, HTCLIENT, HWND_TOPMOST, IsIconic, IsWindowVisible,
+    LWA_ALPHA, RegisterClassExW, SC_CLOSE, SC_KEYMENU, SC_MINIMIZE, SM_SHUTTINGDOWN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW,
+    SetWindowPos, SwitchToThisWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_EX_STYLE, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_PAINT, WM_POINTERDOWN, WM_SETCURSOR, WM_SYSCOMMAND, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Result, w};
 
@@ -177,6 +177,36 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         let _ = unsafe { DestroyWindow(self.handle) };
+    }
+}
+
+/// The window someone was using.
+pub(crate) struct Used {
+    window: HWND,
+    process: u32,
+}
+
+impl Used {
+    pub(crate) fn now() -> Self {
+        let window = unsafe { GetForegroundWindow() };
+        Self { window, process: process_of(window) }
+    }
+
+    /// Gives it the keyboard back from this process, if it's still there to be seen. Otherwise it's up to Windows what's next.
+    pub(crate) fn give_back(&self) {
+        let mut hidden = 0u32; // Start, once closed, says it's visible
+        unsafe {
+            let _ = DwmGetWindowAttribute(self.window, DWMWA_CLOAKED, (&raw mut hidden).cast(), 4);
+            if self.process != 0
+                && self.process == process_of(self.window)
+                && front_process() == std::process::id()
+                && IsWindowVisible(self.window).as_bool()
+                && !IsIconic(self.window).as_bool()
+                && hidden == 0
+            {
+                let _ = SetForegroundWindow(self.window);
+            }
+        }
     }
 }
 

@@ -42,7 +42,7 @@ use crate::speech::prepare_speech;
 use crate::triggers::{Charger, Usb};
 use crate::watch::{BYPASS, News, Phase, Post, Shared, Watch};
 use crate::win::{Event, OnlyOne, guarded};
-use crate::window::{self, Window};
+use crate::window::{self, Used, Window};
 use crate::world::{Mode, World};
 
 /// Locks, and returns once it's over. The configuration must have a PIN that can be checked. An error means that it never started,
@@ -247,6 +247,8 @@ struct Lock {
     prompt_goes_off: bool,
     mistakes: u32,
     leaving: Option<Leaving>,
+    /// What was in front before.
+    used: Used,
     #[cfg(test)]
     watch: Arc<Watch>,
 }
@@ -258,6 +260,7 @@ const FRAME: f64 = 8.0;
 impl Lock {
     fn start(world: World, config: VigilConfig) -> Result<Self, String> {
         let home = world.home.clone();
+        let used = Used::now();
         home.log(if world.pretend() { "Lock starting. (test mode)" } else { "Lock starting." });
         if config.keep_awake && !power::keep_awake(true) {
             home.log("SetThreadExecutionState failed.");
@@ -328,6 +331,7 @@ impl Lock {
             prompt_goes_off: false,
             mistakes: 0,
             leaving: None,
+            used,
             #[cfg(test)]
             watch,
             config,
@@ -1368,6 +1372,7 @@ impl Lock {
     /// Everything back to how it was, and the last messages on their way.
     fn finish(mut self, only_one: OnlyOne) {
         self.drawer.close();
+        self.used.give_back(); // only now: an Enter after the PIN mustn't go there
         self.screens.clear();
         self.shared.gone.store(true, Relaxed);
         window::when_windows_ends(None);
