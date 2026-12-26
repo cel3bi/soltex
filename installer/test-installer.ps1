@@ -15,6 +15,8 @@ Checks, in order:
   4. Soltex.exe --quit returns 0 only once the running copy has exited.
   5. Uninstalling while Soltex runs quits it first, then removes the files, the shortcut, the Installed apps entry
      and the sign-in value, and leaves no Soltex process behind.
+  6. With -From, the setup.exe of an earlier version: upgrading that version while it runs leaves exactly the files
+     of this one, keeps the settings and sign-in start, and the new version starts.
 
 .EXAMPLE
 pwsh installer/test-installer.ps1 -Setup dist\Soltex-2.0.0-win-x64-setup.exe -Version 2.0.0
@@ -24,6 +26,8 @@ param(
     [Parameter(Mandatory = $true)][string] $Setup,
     # When given, the Installed apps entry must show this version.
     [string] $Version,
+    # The setup.exe of an earlier version, to upgrade from.
+    [string] $From,
     [switch] $AllowOnThisPc
 )
 
@@ -154,5 +158,33 @@ if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the program files.' }
 if (Test-Path -LiteralPath $shortcut) { throw 'Uninstall left the Start menu shortcut.' }
 if (Test-Path -LiteralPath $uninstallKey) { throw 'Uninstall left the Installed apps entry.' }
 if ($null -ne (Get-RunValue)) { throw 'Uninstall left the sign-in entry.' }
+
+if ($From) {
+    Write-Host '6. Upgrade from an earlier version while it runs'
+    $code = Invoke-Program (Resolve-Path -LiteralPath $From).ProviderPath ($silent + '/TASKS=startup') 300
+    if ($code -ne 0) { throw "The earlier setup exited with $code." }
+    $settings = Join-Path $env:LOCALAPPDATA 'Soltex\Settings\app-settings-v1.json'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $settings) | Out-Null
+    [IO.File]::WriteAllText($settings, '{ "SchemaVersion": 1, "Theme": "Light", "ScalePercent": 125, "WelcomeShown": true }')
+    $app = Start-Soltex
+    $code = Invoke-Program $setupPath $silent 300
+    if ($code -ne 0) { throw "The upgrade exited with $code (7 means Soltex could not be made to quit)." }
+    if (-not $app.WaitForExit(5000)) { throw 'The upgrade finished while the earlier Soltex was still running.' }
+    Assert-Installed
+    if ((Get-RunValue) -ne $expectedRun) { throw 'The upgrade lost the sign-in entry.' }
+    $expected = 'LICENSE.txt', 'README.txt', 'Soltex.exe', 'SoltexCoolingHelper.exe', 'SoltexTaskbar.dll', 'THIRD-PARTY-NOTICES.txt'
+    $extra = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Name -notin $expected -and $_.Name -notlike 'unins*' })
+    if ($extra.Count) { throw "The upgrade left $($extra.Count) files of the earlier version, such as $($extra[0].FullName)." }
+    $app = Start-Soltex
+    $code = Invoke-Program $exe @('--quit') 60
+    if ($code -ne $quitExited) { throw "Soltex.exe --quit returned $code after the upgrade; expected $quitExited." }
+    $kept = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+    if ($kept.Theme -ne 'Light' -or $kept.ScalePercent -ne 125) { throw 'The upgrade lost settings.' }
+    $uninstaller = (Get-ItemProperty -LiteralPath $uninstallKey).UninstallString.Trim('"')
+    $code = Invoke-Program $uninstaller $silent 300
+    if ($code -ne 0) { throw "Uninstall exited with $code." }
+    for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $dir); $i++) { Start-Sleep -Seconds 1 }
+    if (Test-Path -LiteralPath $dir) { throw "Uninstall left $dir." }
+}
 
 Write-Host 'Install, --quit, upgrade while running and uninstall while running all worked.'

@@ -78,6 +78,10 @@ fn graphics() -> egui_wgpu::WgpuConfiguration {
     setup.instance_descriptor.backends = wgpu::Backends::DX12;
     // Settings pages don't need the fast graphics card.
     setup.power_preference = wgpu::PowerPreference::LowPower;
+    // Nor the hundreds of megabytes a game would have set aside.
+    let usual = Arc::clone(&setup.device_descriptor);
+    setup.device_descriptor =
+        Arc::new(move |adapter| wgpu::DeviceDescriptor { memory_hints: wgpu::MemoryHints::MemoryUsage, ..usual(adapter) });
     egui_wgpu::WgpuConfiguration { wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup), ..Default::default() }
 }
 

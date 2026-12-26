@@ -83,6 +83,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [InstallDelete]
 ; Versions before 2.0 brought the .NET runtime along: about 400 files that nothing uses any more.
 Type: files; Name: "{app}\*.dll"; Check: HasDotNetVersion
+Type: files; Name: "{app}\createdump.exe"; Check: HasDotNetVersion
 Type: files; Name: "{app}\Soltex*.json"; Check: HasDotNetVersion
 Type: files; Name: "{app}\BUILD.json"; Check: HasDotNetVersion
 Type: files; Name: "{app}\SHA256.json"; Check: HasDotNetVersion
