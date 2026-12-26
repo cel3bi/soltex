@@ -263,6 +263,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, name: &str, value: &mut T, ch
         }
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, format!("{name}: {text}")));
         if response.has_focus() {
+            ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
             let step = ui.input_mut(|i| {
                 i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowRight))
                     - i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft))
@@ -327,6 +328,7 @@ pub fn select<T: PartialEq + Clone>(ui: &mut Ui, name: &str, value: &mut T, choi
 
     // Arrow keys change the choice without opening the list, as in Windows.
     if response.has_focus() && !open {
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
         let step = ui.input_mut(|i| {
             i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowDown)) - i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowUp))
         });

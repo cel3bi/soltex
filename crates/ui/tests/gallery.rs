@@ -201,6 +201,20 @@ fn works_from_the_keyboard_and_reads_out() {
     harness.run();
     assert_eq!(harness.state().align, 0);
 
+    // The arrows change the choice and stay on it.
+    for (role, name, keys) in [
+        (egui::accesskit::Role::RadioButton, "Combine buttons: Always", [egui::Key::ArrowRight, egui::Key::ArrowRight]),
+        (egui::accesskit::Role::ComboBox, "Style", [egui::Key::ArrowUp, egui::Key::ArrowUp]),
+    ] {
+        harness.get_by_role_and_label(role, name).focus();
+        harness.run();
+        for key in keys {
+            harness.key_press(key);
+            harness.run();
+        }
+    }
+    assert_eq!((harness.state().combine, harness.state().look), (2, 1));
+
     harness.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Style").click();
     harness.run();
     harness.get_by_label("Clear").click();

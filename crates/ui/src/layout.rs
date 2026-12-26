@@ -260,14 +260,16 @@ pub enum Tone {
 pub fn notice(ui: &mut Ui, tone: Tone, text: &str, action: impl FnOnce(&mut Ui)) {
     let p = Palette::of(ui);
     let (color, glyph) = match tone {
-        Tone::Info => (p.accent, icon::INFO),
+        Tone::Info => (p.text, icon::INFO),
         Tone::Good => (p.good, icon::CHECK),
         Tone::Warn => (p.warn, icon::WARNING),
         Tone::Bad => (p.bad, icon::ERROR),
     };
+    // Never the accent for plain information: a red one would look like something went wrong.
+    let around = if tone == Tone::Info { p.muted } else { color };
     let response = Frame::new()
-        .fill(mix(p.canvas, color, 0.10))
-        .stroke(Stroke::new(1.0, mix(p.canvas, color, 0.35)))
+        .fill(mix(p.canvas, around, 0.10))
+        .stroke(Stroke::new(1.0, mix(p.canvas, around, 0.35)))
         .corner_radius(RADIUS)
         .inner_margin(Margin::symmetric(14, 8))
         .show(ui, |ui| {
