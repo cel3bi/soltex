@@ -53,7 +53,7 @@ impl Value {
     }
 
     fn decode(kind: REG_VALUE_TYPE, bytes: Vec<u8>) -> Self {
-        let units = || -> Vec<u16> { bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect() };
+        let units = || -> Vec<u16> { bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect() };
         match kind {
             REG_DWORD if bytes.len() == 4 => Self::Dword(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
             REG_QWORD if bytes.len() == 8 => Self::Qword(u64::from_le_bytes(bytes[..8].try_into().unwrap_or_default())),
