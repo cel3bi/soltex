@@ -74,6 +74,22 @@ impl Window {
             self.view.render().unwrap().save(std::path::Path::new(&folder).join(format!("{name}.png"))).unwrap();
         }
     }
+    /// A sharp one for the README, without the pointer and the test window's edge.
+    pub fn picture(&mut self, name: &str, size: Vec2) {
+        const SHARP: f32 = 1.5;
+        const EDGE: u32 = (8.0 * SHARP) as u32;
+        let folder = std::env::var_os("SOLTEX_SHOTS").expect("SOLTEX_SHOTS says where pictures go");
+        std::fs::create_dir_all(&folder).unwrap();
+        self.view.remove_cursor();
+        self.view.set_pixels_per_point(SHARP);
+        self.view.run();
+        self.view.set_size(size);
+        self.view.run();
+        let whole = self.view.render().unwrap();
+        let (width, height) = (whole.width() - 2 * EDGE, whole.height() - 2 * EDGE);
+        let inside = image::imageops::crop_imm(&whole, EDGE, EDGE, width, height).to_image();
+        inside.save(std::path::Path::new(&folder).join(format!("{name}.png"))).unwrap();
+    }
     pub fn keys(&mut self, keys: &[Key]) {
         for key in keys {
             self.view.key_press(*key);

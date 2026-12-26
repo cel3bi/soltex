@@ -252,6 +252,18 @@ fn history_lists_changes_and_undoes_them_all() {
 }
 
 #[test]
+#[ignore = "takes a picture for the README"]
+fn the_taskbar_picture() {
+    let (mut window, _) = open(Destination::Taskbar, &[]);
+    *lock(&window.app.taskbar_off) = TaskbarStatus { supported: true, accent: 0x00_8C99, ..TaskbarStatus::default() };
+    window.view.run();
+    window.click(Role::Button, "Open Desktop");
+    window.click(Role::ComboBox, "Style");
+    window.click(Role::ListBoxOption, "Acrylic");
+    window.picture("taskbar", vec2(1120.0, 700.0));
+}
+
+#[test]
 fn the_taskbar_look_is_saved_as_it_is_chosen() {
     let (mut window, _) = open(Destination::Taskbar, &[]);
     *lock(&window.app.taskbar_off) = TaskbarStatus { supported: true, accent: 0x00_67C0, ..TaskbarStatus::default() };

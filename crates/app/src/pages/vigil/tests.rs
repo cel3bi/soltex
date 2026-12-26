@@ -208,6 +208,19 @@ fn monitors_are_set_one_at_a_time() {
 }
 
 #[test]
+#[ignore = "takes a picture for the README"]
+fn the_vigil_picture() {
+    let (mut window, _) = open(vec2(1120.0, 1180.0), Some(PIN), |config| config.camera_on = true);
+    lock(&window.app.made_up).vigil.posing = true;
+    enter(&mut window);
+    window.click(Role::Tab, "Screens");
+    // The preview is drawn on another thread.
+    std::thread::sleep(Duration::from_millis(1500));
+    window.view.run();
+    window.picture("vigil", vec2(1120.0, 1180.0));
+}
+
+#[test]
 fn every_tab_draws_at_every_size() {
     for (name, size) in [("", vec2(1120.0, 1900.0)), ("-narrow", vec2(460.0, 1900.0))] {
         let (mut window, _) = open(size, Some(PIN), |config| {

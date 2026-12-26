@@ -100,7 +100,10 @@ impl Page for VigilPage {
             app.show(Tone::Warn, AREA, problem);
         }
         let ready = desk.config.has_pin();
-        let can = ready && !app.separate && !self.trying.running();
+        let separate = app.separate;
+        #[cfg(test)]
+        let separate = separate && !crate::hub::lock(&app.made_up).vigil.posing;
+        let can = ready && !separate && !self.trying.running();
         let (mut lock, mut tries) = (false, false);
         page(
             ui,
@@ -114,7 +117,7 @@ impl Page for VigilPage {
                 }
             },
             |ui| {
-                if app.separate {
+                if separate {
                     notice(ui, Tone::Info, "This copy runs with a separate profile folder, so it can't lock the PC.", |_| {});
                 }
                 if !ready {

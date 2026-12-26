@@ -137,6 +137,24 @@ fn a_test_finds_the_input_the_microphone_is_plugged_into() {
 }
 
 #[test]
+#[ignore = "takes a picture for the README"]
+fn the_microphone_picture() {
+    let mut host = set_up();
+    host.profile.channels[AudioBus::Game].enabled = false;
+    let (mut window, engine, _) = open(TALL, host, "Microphone");
+    engine.change(|host| {
+        let sound = &mut host.profile.channels[AudioBus::Microphone].dsp;
+        *sound = Sound::Broadcast.apply(sound);
+    });
+    window.app.channels().unwrap().refresh();
+    window.click(Role::Switch, super::microphone::SEND);
+    window.until("the voice", |w| engine.host().running && w.has(Role::Button, "Mute my microphone"));
+    window.click(Role::Button, &format!("Open {}", super::microphone::ADJUST));
+    window.until("the controls", |w| w.has(Role::Switch, "Noise gate"));
+    window.picture("audio", vec2(1120.0, 1180.0));
+}
+
+#[test]
 fn the_sound_is_adjusted_live_and_can_go_back() {
     let (mut window, engine, _) = open(TALL, set_up(), "Microphone");
     let before = microphone(&engine, |channel| channel.dsp);

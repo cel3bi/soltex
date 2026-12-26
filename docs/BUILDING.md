@@ -52,6 +52,12 @@ Set `SOLTEX_SHOTS` to a folder to keep pictures of every page and control the te
 $env:SOLTEX_SHOTS = "$PWD\target\shots"; cargo test -p soltex-ui -p soltex-app
 ```
 
+The pictures in the README come from three more tests, which show made-up devices and monitors:
+
+```powershell
+$env:SOLTEX_SHOTS = "$PWD\docs\images"; cargo test -p soltex-app picture -- --ignored --test-threads=1
+```
+
 ## Installer and zip
 
 ```powershell

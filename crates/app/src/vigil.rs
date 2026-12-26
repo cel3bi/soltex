@@ -48,6 +48,8 @@ pub struct MadeUp {
     pub cameras: Vec<String>,
     pub voices: Vec<Voice>,
     pub places: Vec<SavePlace>,
+    /// For a picture: the page looks as it does in people's own profile.
+    pub posing: bool,
 }
 
 /// What the page asks slowly, on another thread. `None`: ask this PC.
