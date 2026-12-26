@@ -1,1 +1,167 @@
-fn main() {}
+//! Soltex: make Windows yours.
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+
+mod app;
+mod args;
+mod crash;
+mod hub;
+mod instance;
+mod job;
+mod pages;
+mod search;
+mod settings;
+mod shell;
+#[cfg(test)]
+mod shell_tests;
+mod startup;
+mod system;
+mod tray;
+mod window;
+
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
+use crate::app::App;
+use crate::hub::{Event, Hub};
+use crate::instance::Instance;
+use crate::settings::{Destination, TRAY_NOTICE_SHOWN};
+use crate::tray::{Item, Tray};
+use crate::window::Closed;
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if soltex_customize::is_system_request(&arguments) {
+        return ExitCode::from(soltex_customize::run_system_request(&arguments) as u8);
+    }
+    let options = match args::Options::parse(arguments) {
+        Ok(options) => options,
+        Err(problem) => {
+            crash::message(&problem, true);
+            return ExitCode::from(2);
+        }
+    };
+    match start(&options) {
+        Ok(code) => code,
+        Err(problem) => {
+            crash::message(&format!("Soltex could not start: {problem}"), true);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Lets the running copy come to the front: this process was just started by the person, so it has that right.
+fn let_running_copy_in_front() {
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+fn start(options: &args::Options) -> Result<ExitCode, String> {
+    let name = instance::name(options.profile.as_deref()).map_err(|error| error.to_string())?;
+    if options.quit {
+        // Setup runs this too, often silently: no window and no message, only the exit code.
+        let_running_copy_in_front();
+        return Ok(ExitCode::from(instance::quit_running_copy(&name, instance::QUIT_TIMEOUT) as u8));
+    }
+
+    let hub = Arc::new(Hub::new().map_err(|error| error.to_string())?);
+    let inbox = Arc::clone(&hub);
+    let running = Instance::acquire(&name, move |command| command_from_later_launch(&inbox, command)).map_err(|error| error.to_string())?;
+    let Some(running) = running else {
+        let_running_copy_in_front();
+        let command = if options.audio { instance::AUDIO } else { instance::SHOW };
+        if !instance::send(&name, command, Duration::from_secs(3)) {
+            crash::message(
+                "The running copy of Soltex did not respond. Use its icon in the notification area to reopen or quit it.",
+                false,
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+
+    let data =
+        options.profile.clone().or_else(soltex_win::paths::soltex_data).ok_or("Windows did not say where your app data folder is.")?;
+    let app = Arc::new(App::new(Arc::clone(&hub), data, options.profile.is_some()));
+    crash::install(app.crash_folder());
+    app.start();
+    app.welcome();
+    let menu = Arc::clone(&app);
+    let tray = Tray::start(Arc::clone(&hub), move || tray_menu(&menu));
+
+    let first = if options.audio { Some((Destination::Audio, None)) } else { None };
+    // With no tray icon a hidden start would leave nothing to click.
+    let hidden = options.tray && tray.is_some();
+    run(&app, tray.as_ref(), first, !hidden)?;
+    app.stop();
+    drop(tray);
+    drop(running);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run(app: &Arc<App>, tray: Option<&Tray>, first: Option<(Destination, Option<String>)>, show: bool) -> Result<(), String> {
+    let mut open = show.then_some(first);
+    loop {
+        if let Some(page) = open.take() {
+            if window::run(app, page)? == Closed::ToQuit {
+                return Ok(());
+            }
+            let Some(tray) = tray else { return Ok(()) };
+            if !app.settings.get(&TRAY_NOTICE_SHOWN) {
+                tray.say("Soltex is still running", "Your settings stay active. Use this icon to open Soltex again or quit it.");
+                app.settings.set_quietly(&TRAY_NOTICE_SHOWN, true);
+            }
+        }
+        match app.hub.wait() {
+            Event::Show => open = Some(None),
+            Event::Go(page, anchor) => open = Some(Some((page, anchor))),
+            Event::Quit(answer) => {
+                let goes = app.may_quit();
+                if let Some(answer) = answer {
+                    let _ = answer.send(goes);
+                }
+                if goes {
+                    return Ok(());
+                }
+            }
+            Event::SystemLook | Event::Refresh => {}
+        }
+    }
+}
+
+/// Runs on the instance thread. For Quit, returns whether quitting goes ahead.
+fn command_from_later_launch(hub: &Hub, command: u8) -> bool {
+    match command {
+        instance::QUIT => {
+            let (answer, decided) = mpsc::channel();
+            hub.send(Event::Quit(Some(answer)));
+            // No answer means the app is already on its way out.
+            decided.recv_timeout(instance::QUIT_TIMEOUT).unwrap_or(true)
+        }
+        instance::AUDIO => {
+            hub.send(Event::Go(Destination::Audio, None));
+            true
+        }
+        instance::SHOW => {
+            hub.send(Event::Show);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn tray_menu(app: &Arc<App>) -> Vec<Item> {
+    let send = |event: fn() -> Event| {
+        let hub = Arc::clone(&app.hub);
+        move || hub.send(event())
+    };
+    vec![
+        Item::action("Open Soltex", send(|| Event::Show)),
+        Item::action("Audio", send(|| Event::Go(Destination::Audio, None))),
+        Item::Separator,
+        Item::action("Quit Soltex", send(|| Event::Quit(None))),
+    ]
+}

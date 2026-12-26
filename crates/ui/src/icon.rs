@@ -1,13 +1,15 @@
 //! Segoe Fluent Icons glyphs (Segoe MDL2 Assets on Windows 10 has the same codes).
 
+/// Stands in for an app without its own icon.
+pub const APP: &str = "\u{ECAA}";
 pub const HOME: &str = "\u{E80F}";
 pub const TASKBAR: &str = "\u{E90E}";
-pub const START: &str = "\u{E8FC}";
+pub const START: &str = "\u{E8A9}";
 pub const FOLDER: &str = "\u{E8B7}";
 pub const APPEARANCE: &str = "\u{E771}";
 pub const WINDOWS: &str = "\u{E7C4}";
 pub const DESKTOP: &str = "\u{E7F4}";
-pub const PRIVACY: &str = "\u{E727}";
+pub const PRIVACY: &str = "\u{ED1A}";
 pub const AUDIO: &str = "\u{E767}";
 pub const COOLING: &str = "\u{E9CA}";
 pub const TOOLS: &str = "\u{E90F}";

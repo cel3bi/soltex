@@ -31,8 +31,7 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const PRESETS: [Self; 8] =
-        [Self::Coral, Self::Teal, Self::Blue, Self::Violet, Self::Pink, Self::Amber, Self::Green, Self::Silver];
+    pub const PRESETS: [Self; 8] = [Self::Coral, Self::Teal, Self::Blue, Self::Violet, Self::Pink, Self::Amber, Self::Green, Self::Silver];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -63,13 +62,13 @@ impl Accent {
         }
     }
 
-    /// The accent darkened until it reads on white.
+    /// The accent darkened until it reads on the light rail.
     pub fn on_light(self) -> Color32 {
         let base = match self {
             Self::Custom(color) => color,
             other => other.on_dark(),
         };
-        sink(base, Color32::WHITE)
+        sink(base, Color32::from_rgb(0xF0, 0xF0, 0xF0))
     }
 }
 
@@ -90,6 +89,8 @@ pub struct Palette {
     /// Selected and hovered rows in the navigation and in lists.
     pub hover: Color32,
     pub selected: Color32,
+    /// Opened groups and panels.
+    pub inset: Color32,
     /// Hairlines between rows.
     pub line: Color32,
     /// Edges of controls.
@@ -127,6 +128,7 @@ impl Palette {
                     raised: rgb(0x262626),
                     hover: rgb(0x252525),
                     selected: rgb(0x303030),
+                    inset: rgb(0x252525),
                     line: rgb(0x2C2C2C),
                     edge: rgb(0x414141),
                     track: rgb(0x3A3A3A),
@@ -153,12 +155,13 @@ impl Palette {
                     raised: rgb(0xFFFFFF),
                     hover: rgb(0xE8E8E8),
                     selected: rgb(0xDFDFDF),
+                    inset: rgb(0xF2F2F2),
                     line: rgb(0xE4E4E4),
                     edge: rgb(0xBDBDBD),
                     track: rgb(0xCFCFCF),
                     bright: rgb(0x111111),
                     text: rgb(0x2B2B2B),
-                    muted: rgb(0x646464),
+                    muted: rgb(0x5C5C5C),
                     accent,
                     accent_hover: mix(accent, Color32::BLACK, 0.12),
                     on_accent: readable_on(accent),
@@ -177,6 +180,7 @@ impl Palette {
                 raised: Color32::BLACK,
                 hover: rgb(0x1A1A1A),
                 selected: rgb(0x333333),
+                inset: Color32::BLACK,
                 line: rgb(0x808080),
                 edge: Color32::WHITE,
                 track: rgb(0x808080),
@@ -232,7 +236,8 @@ pub fn apply(ctx: &Context, look: Look) {
         style.spacing.button_padding = Vec2::new(12.0, 6.0);
         style.spacing.interact_size = Vec2::new(40.0, CONTROL_HEIGHT);
         style.spacing.menu_margin = Margin::same(4);
-        style.spacing.scroll = egui::style::ScrollStyle::thin();
+        // Over the margin, so nothing moves when a page grows long enough to scroll.
+        style.spacing.scroll = egui::style::ScrollStyle { floating_allocated_width: 0.0, ..egui::style::ScrollStyle::thin() };
         style.interaction.selectable_labels = false;
         style.interaction.tooltip_delay = 0.45;
 
@@ -313,7 +318,7 @@ mod tests {
         for mode in [Mode::Dark, Mode::Light, Mode::HighContrast] {
             for accent in Accent::PRESETS.into_iter().chain([Accent::Custom(rgb(0x000040)), Accent::Custom(rgb(0xFFFFE0))]) {
                 let p = Palette::new(mode, accent);
-                for surface in [p.rail, p.canvas, p.control, p.raised, p.selected, p.hover] {
+                for surface in [p.rail, p.canvas, p.control, p.raised, p.selected, p.hover, p.inset] {
                     for (name, ink) in [("bright", p.bright), ("text", p.text), ("muted", p.muted)] {
                         let ratio = contrast(ink, surface);
                         assert!(ratio >= 4.5, "{mode:?} {accent:?}: {name} on {surface:?} is {ratio:.2}");

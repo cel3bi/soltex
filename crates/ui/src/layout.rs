@@ -1,7 +1,10 @@
 //! Pages, sections and rows.
 
 use egui::accesskit::Role;
-use egui::{Align, Align2, Color32, CursorIcon, Frame, Id, Layout, Margin, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Align, Align2, Color32, CursorIcon, Frame, Id, Layout, Margin, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
+};
 
 use crate::theme::{Palette, RADIUS, mix};
 use crate::{controls, fonts, icon};
@@ -16,19 +19,21 @@ pub fn page<R>(ui: &mut Ui, title: &str, wide: bool, actions: impl FnOnce(&mut U
     let p = Palette::of(ui);
     let side = if ui.available_width() < 640.0 { 20 } else { 36 };
     let output = ScrollArea::vertical().id_salt(title).auto_shrink([false, false]).show(ui, |ui| {
-        Frame::new().inner_margin(Margin { left: side, right: side, top: 26, bottom: 40 }).show(ui, |ui| {
-            let width = ui.available_width();
-            ui.set_max_width(if wide { width.min(1500.0) } else { width.min(PAGE_WIDTH) });
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let heading = ui.add(egui::Label::new(egui::RichText::new(title).font(fonts::light(fonts::TITLE)).color(p.bright)));
-                ui.ctx().accesskit_node_builder(heading.id, |node| node.set_role(Role::Heading));
-                ui.with_layout(Layout::right_to_left(Align::Center), actions);
-            });
-            ui.add_space(10.0);
-            content(ui)
-        })
-        .inner
+        Frame::new()
+            .inner_margin(Margin { left: side, right: side, top: 26, bottom: 40 })
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                ui.set_max_width(if wide { width.min(1500.0) } else { width.min(PAGE_WIDTH) });
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let heading = ui.add(egui::Label::new(egui::RichText::new(title).font(fonts::light(fonts::TITLE)).color(p.bright)));
+                    ui.ctx().accesskit_node_builder(heading.id, |node| node.set_role(Role::Heading));
+                    ui.with_layout(Layout::right_to_left(Align::Center), actions);
+                });
+                ui.add_space(10.0);
+                content(ui)
+            })
+            .inner
     });
     output.inner
 }
@@ -70,6 +75,7 @@ pub struct Row<'a> {
     hint: &'a str,
     anchor: Option<&'a str>,
     icon: Option<&'a str>,
+    picture: Option<egui::TextureId>,
     indent: f32,
     line: bool,
     status: Option<(Color32, &'a str)>,
@@ -77,7 +83,7 @@ pub struct Row<'a> {
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Self { title, hint: "", anchor: None, icon: None, indent: 0.0, line: true, status: None }
+        Self { title, hint: "", anchor: None, icon: None, picture: None, indent: 0.0, line: true, status: None }
     }
     pub fn hint(mut self, hint: &'a str) -> Self {
         self.hint = hint;
@@ -90,6 +96,11 @@ impl<'a> Row<'a> {
     }
     pub fn icon(mut self, icon: &'a str) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// An app's own icon; `glyph` stands in while there is none.
+    pub fn picture(mut self, picture: Option<egui::TextureId>, glyph: &'a str) -> Self {
+        (self.picture, self.icon) = (picture, Some(glyph));
         self
     }
     /// Belongs to the row above.
@@ -109,12 +120,15 @@ impl<'a> Row<'a> {
 
     pub fn show<R>(self, ui: &mut Ui, control: impl FnOnce(&mut Ui) -> R) -> R {
         let p = Palette::of(ui);
+        ui.spacing_mut().item_spacing.y = 0.0;
         let anchor = self.anchor.unwrap_or(self.title);
         let id = ui.make_persistent_id(("row", anchor));
-        let known: Option<Vec2> = ui.ctx().data(|d| d.get_temp(id));
-        let control_size = known.unwrap_or(vec2(120.0, 32.0));
         let full = ui.available_width();
-        let left = self.indent + if self.icon.is_some() { 32.0 } else { 0.0 };
+        let left = self.indent + if self.icon.is_some() { 36.0 } else { 0.0 };
+        // Measured with all the room there is, once for every width: a control may make do with less.
+        let known: Option<(f32, Vec2)> = ui.ctx().data(|d| d.get_temp(id));
+        let known = known.filter(|(width, _)| *width == full).map(|(_, size)| size);
+        let control_size = known.unwrap_or(vec2(full - left, 32.0));
         let stacked = full < STACK_BELOW && control_size.x > 110.0;
         let text_width = if stacked { full - left } else { (full - left - control_size.x - 24.0).max(120.0) };
         let layout = |text: &str, size: f32, color: Color32| ui.painter().layout(text.to_owned(), fonts::regular(size), color, text_width);
@@ -124,13 +138,18 @@ impl<'a> Row<'a> {
         let status = self.status.filter(|(_, text)| !text.is_empty()).map(|(color, text)| layout(text, fonts::SMALL, color));
         let text_height = title.size().y + [&hint, &status].into_iter().flatten().map(|g| g.size().y + 2.0).sum::<f32>();
         let pad = 11.0;
-        let inner = if stacked { text_height + 8.0 + control_size.y } else { text_height.max(control_size.y.min(32.0)).max(control_size.y) };
+        let inner =
+            if stacked { text_height + 8.0 + control_size.y } else { text_height.max(control_size.y.min(32.0)).max(control_size.y) };
         let (rect, response) = ui.allocate_exact_size(vec2(full, inner + pad * 2.0), Sense::hover());
         flash(ui, anchor, rect);
 
         let mut y = if stacked { rect.top() + pad } else { rect.center().y - text_height / 2.0 };
-        if let Some(glyph) = self.icon {
-            ui.painter().text(pos2(rect.left() + self.indent + 10.0, rect.center().y), Align2::CENTER_CENTER, glyph, fonts::icons(16.0), p.muted);
+        let icon_y = if stacked { y + text_height / 2.0 } else { rect.center().y };
+        if let Some(picture) = self.picture {
+            let place = Rect::from_center_size(pos2(rect.left() + self.indent + 12.0, icon_y), Vec2::splat(24.0));
+            ui.painter().image(picture, place, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        } else if let Some(glyph) = self.icon {
+            ui.painter().text(pos2(rect.left() + self.indent + 12.0, icon_y), Align2::CENTER_CENTER, glyph, fonts::icons(16.0), p.muted);
         }
         let x = rect.left() + left;
         for (index, galley) in [Some(title), hint, status].into_iter().flatten().enumerate() {
@@ -147,22 +166,24 @@ impl<'a> Row<'a> {
         });
 
         let control_rect = if stacked {
-            Rect::from_min_size(pos2(x, y + 8.0), vec2(full - left, control_size.y))
+            Rect::from_min_size(pos2(x, y + 8.0), vec2(control_size.x.min(full - left), control_size.y))
         } else {
-            Rect::from_min_max(pos2(x + text_width.min(full - left - control_size.x), rect.top() + pad), pos2(rect.right(), rect.bottom() - pad))
+            Rect::from_min_max(
+                pos2(x + text_width.min(full - left - control_size.x), rect.top() + pad),
+                pos2(rect.right(), rect.bottom() - pad),
+            )
         };
-        let layout = if stacked { Layout::left_to_right(Align::Center) } else { Layout::right_to_left(Align::Center) };
-        let mut child = ui.new_child(UiBuilder::new().id_salt(id).max_rect(control_rect).layout(layout));
+        // A fixed id: the keyboard stays on this control when a message appears above the row.
+        let mut child = ui.new_child(UiBuilder::new().scope_id(id).max_rect(control_rect).layout(Layout::right_to_left(Align::Center)));
         let result = control(&mut child);
         let used = child.min_rect().size().ceil();
         if known != Some(used) {
-            ui.ctx().data_mut(|d| d.insert_temp(id, used));
+            ui.ctx().data_mut(|d| d.insert_temp(id, (full, used)));
             ui.ctx().request_discard("row control size");
         }
         if self.line {
             ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.line));
         }
-        ui.spacing_mut().item_spacing.y = 0.0;
         result
     }
 
@@ -174,8 +195,14 @@ impl<'a> Row<'a> {
 }
 
 /// A row that opens to show more rows. `control` sits before the chevron.
-pub fn expander<R>(ui: &mut Ui, title: &str, hint: &str, open: &mut bool, control: impl FnOnce(&mut Ui), body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    let p = Palette::of(ui);
+pub fn expander<R>(
+    ui: &mut Ui,
+    title: &str,
+    hint: &str,
+    open: &mut bool,
+    control: impl FnOnce(&mut Ui),
+    body: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     Row::new(title).hint(hint).last().show(ui, |ui| {
         let name = if *open { format!("Close {title}") } else { format!("Open {title}") };
         if controls::icon_button(ui, if *open { icon::CHEVRON_UP } else { icon::CHEVRON_DOWN }, &name).clicked() {
@@ -183,21 +210,23 @@ pub fn expander<R>(ui: &mut Ui, title: &str, hint: &str, open: &mut bool, contro
         }
         control(ui);
     });
-    let result = open.then(|| {
-        Frame::new()
-            .fill(p.hover)
-            .corner_radius(RADIUS)
-            .inner_margin(Margin::symmetric(16, 2))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                body(ui)
-            })
-            .inner
-    });
-    if *open {
-        ui.add_space(10.0);
-    }
+    // Several open ones may have rows of the same name.
+    let result = open.then(|| ui.push_id(title, |ui| inset(ui, body)).inner);
     hairline(ui);
+    result
+}
+
+/// What a row opens to: a quieter area under it.
+pub fn inset<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let p = Palette::of(ui);
+    let frame = Frame::new().fill(p.inset).corner_radius(RADIUS).inner_margin(Margin::symmetric(16, 2));
+    let result = frame
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            body(ui)
+        })
+        .inner;
+    ui.add_space(10.0);
     result
 }
 
@@ -245,7 +274,7 @@ pub fn notice(ui: &mut Ui, tone: Tone, text: &str, action: impl FnOnce(&mut Ui))
 /// A block of page content with its own surface: a curve editor, a mixer strip.
 pub fn panel<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let p = Palette::of(ui);
-    Frame::new().fill(p.hover).stroke(Stroke::new(1.0, p.line)).corner_radius(RADIUS).inner_margin(Margin::same(16)).show(ui, content).inner
+    Frame::new().fill(p.inset).stroke(Stroke::new(1.0, p.line)).corner_radius(RADIUS).inner_margin(Margin::same(16)).show(ui, content).inner
 }
 
 /// A big reading with a small name under it (temperature, speed, use).
@@ -280,8 +309,20 @@ pub fn link_row(ui: &mut Ui, glyph: &str, title: &str, hint: &str) -> Response {
         controls::clipped_text(ui, area, title, fonts::regular(fonts::BODY), p.text);
     } else {
         let split = rect.center().y;
-        controls::clipped_text(ui, Rect::from_min_max(pos2(area.left(), split - 21.0), pos2(area.right(), split)), title, fonts::regular(fonts::BODY), p.text);
-        controls::clipped_text(ui, Rect::from_min_max(pos2(area.left(), split), pos2(area.right(), split + 18.0)), hint, fonts::regular(fonts::SMALL), p.muted);
+        controls::clipped_text(
+            ui,
+            Rect::from_min_max(pos2(area.left(), split - 21.0), pos2(area.right(), split)),
+            title,
+            fonts::regular(fonts::BODY),
+            p.text,
+        );
+        controls::clipped_text(
+            ui,
+            Rect::from_min_max(pos2(area.left(), split), pos2(area.right(), split + 18.0)),
+            hint,
+            fonts::regular(fonts::SMALL),
+            p.muted,
+        );
     }
     ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::CENTER_CENTER, icon::CHEVRON_RIGHT, fonts::icons(10.0), p.muted);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.line));
@@ -296,7 +337,49 @@ struct Reveal {
 }
 
 fn reveal_id() -> Id {
-    Id::new("soltex-reveal")
+    Id::unique("soltex-reveal")
+}
+
+/// Asks before something big. `None` while the question is open.
+pub fn confirm(ctx: &egui::Context, title: &str, text: &str, action: &str, danger: bool) -> Option<bool> {
+    let p = Palette::from_ctx(ctx);
+    let id = egui::Id::unique("confirm");
+    let first = !ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    ctx.data_mut(|d| d.insert_temp(id, true));
+    let mut answer = None;
+    let modal = egui::Modal::new(id)
+        .frame(Frame::new().fill(p.raised).stroke((1.0, p.edge)).corner_radius(8).inner_margin(24))
+        .backdrop_color(Color32::from_black_alpha(110))
+        .show(ctx, |ui| {
+            let width = 400.0_f32.min(ctx.content_rect().width() - 80.0);
+            ui.set_width(width);
+            ui.add(egui::Label::new(egui::RichText::new(title).font(fonts::semibold(16.0)).color(p.bright)).wrap());
+            ui.add_space(8.0);
+            ui.add(egui::Label::new(egui::RichText::new(text).font(fonts::regular(fonts::BODY)).color(p.text)).wrap());
+            ui.add_space(20.0);
+            ui.allocate_ui_with_layout(vec2(width, crate::theme::CONTROL_HEIGHT), Layout::right_to_left(Align::Center), |ui| {
+                let cancel = controls::Button::new("Cancel").show(ui);
+                let go = controls::Button::new(action);
+                let go = if danger { go.danger() } else { go.primary() }.show(ui);
+                if first {
+                    // Enter must never do something dangerous by itself.
+                    if danger { &cancel } else { &go }.request_focus();
+                }
+                if cancel.clicked() {
+                    answer = Some(false);
+                }
+                if go.clicked() {
+                    answer = Some(true);
+                }
+            });
+        });
+    if answer.is_none() && modal.should_close() {
+        answer = Some(false);
+    }
+    if answer.is_some() {
+        ctx.data_mut(|d| d.remove::<bool>(id));
+    }
+    answer
 }
 
 /// Scrolls the row or section called `anchor` into view and flashes it the next time it is drawn.
@@ -308,6 +391,15 @@ pub fn reveal(ctx: &egui::Context, anchor: &str) {
 /// True while a [`reveal`] waits for its row. Pages use it to open the tab or expander that holds the row.
 pub fn is_revealing(ctx: &egui::Context, anchor: &str) -> bool {
     ctx.data(|d| d.get_temp::<Reveal>(reveal_id())).is_some_and(|r| r.started.is_none() && r.anchor == anchor)
+}
+
+/// As [`is_revealing`] for something that has no place of its own, such as a tab: it counts as found.
+pub fn revealed(ctx: &egui::Context, anchor: &str) -> bool {
+    let found = is_revealing(ctx, anchor);
+    if found {
+        ctx.data_mut(|d| d.remove::<Reveal>(reveal_id()));
+    }
+    found
 }
 
 fn reveal_here(ui: &Ui, anchor: &str, rect: Rect) {

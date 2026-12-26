@@ -5,8 +5,8 @@ use std::ops::RangeInclusive;
 
 use egui::accesskit::Role;
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Popup, PopupCloseBehavior, Pos2, Rect, Response, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Popup, PopupCloseBehavior, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::theme::{CONTROL_HEIGHT, Palette, RADIUS, mix};
@@ -144,6 +144,46 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, name: &str) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
 }
 
+/// A square button that stays lit while `on`: mute, for one.
+pub fn toggle_button(ui: &mut Ui, glyph: &str, name: &str, on: bool) -> Response {
+    let p = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CONTROL_HEIGHT), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, name));
+    let hot = hot(ui, &response);
+    let fill = if on { mix(p.selected, p.control_hover, hot) } else { p.control_hover.gamma_multiply(hot) };
+    ui.painter().rect_filled(rect, RADIUS, fill);
+    let ink = if on { p.accent } else { mix(p.muted, p.bright, hot) };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, fonts::icons(16.0), dim(ui, ink));
+    focus_ring(ui, &response, rect);
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name)
+}
+
+/// One of several things of which one is in use: its glyph, its name, and a tick on the one in use.
+pub fn option_row(ui: &mut Ui, glyph: &str, text: &str, chosen: bool) -> Response {
+    let p = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), chosen, text));
+    let hot = hot(ui, &response);
+    let fill = if chosen { p.selected } else { p.hover.gamma_multiply(hot) };
+    ui.painter().rect_filled(rect, RADIUS, fill);
+    let ink = if chosen { p.accent } else { mix(p.muted, p.bright, hot) };
+    ui.painter().text(pos2(rect.left() + 22.0, rect.center().y), Align2::CENTER_CENTER, glyph, fonts::icons(17.0), dim(ui, ink));
+    let area = Rect::from_min_max(rect.min + vec2(44.0, 0.0), rect.max - vec2(34.0, 0.0));
+    let font = if chosen { fonts::semibold(fonts::BODY) } else { fonts::regular(fonts::BODY) };
+    clipped_text(ui, area, text, font, dim(ui, if chosen { p.bright } else { mix(p.text, p.bright, hot) }));
+    if chosen {
+        ui.painter().text(
+            pos2(rect.right() - 18.0, rect.center().y),
+            Align2::CENTER_CENTER,
+            icon::CHECK,
+            fonts::icons(13.0),
+            dim(ui, p.accent),
+        );
+    }
+    focus_ring(ui, &response, rect.shrink(2.0));
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// On or off. Flat, with a square thumb.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let p = Palette::of(ui);
@@ -165,11 +205,43 @@ pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// A tick box with its words; clicking either ticks it. Long text wraps.
+pub fn checkbox(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
+    const SIDE: f32 = 16.0;
+    const TEXT_AT: f32 = 26.0;
+    let p = Palette::of(ui);
+    let width = ui.available_width();
+    let galley = ui.painter().layout(text.to_owned(), fonts::regular(fonts::BODY), Color32::PLACEHOLDER, (width - TEXT_AT).max(40.0));
+    let line = galley.size().y / galley.rows.len().max(1) as f32;
+    let (rect, mut response) = ui.allocate_exact_size(vec2(TEXT_AT + galley.size().x, galley.size().y.max(SIDE) + 12.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), *on, text));
+    let hot = hot(ui, &response);
+    let square = Rect::from_center_size(pos2(rect.left() + SIDE / 2.0 + 1.0, rect.top() + 6.0 + line / 2.0), Vec2::splat(SIDE));
+    let (fill, edge) = if *on {
+        (mix(p.accent, p.accent_hover, hot), mix(p.accent, p.accent_hover, hot))
+    } else {
+        (p.control, mix(p.edge, p.muted, 0.35 + 0.4 * hot))
+    };
+    ui.painter().rect(square, CornerRadius::same(3), dim(ui, fill), Stroke::new(1.0, dim(ui, edge)), StrokeKind::Inside);
+    if *on {
+        ui.painter().text(square.center(), Align2::CENTER_CENTER, icon::CHECK, fonts::icons(11.0), dim(ui, p.on_accent));
+    }
+    ui.painter().galley(pos2(rect.left() + TEXT_AT, rect.top() + 6.0), galley, dim(ui, p.text));
+    focus_ring(ui, &response, rect.expand2(vec2(4.0, -2.0)));
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// Two to four choices side by side.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, name: &str, value: &mut T, choices: &[(T, &str)]) -> Response {
     let p = Palette::of(ui);
-    let galleys: Vec<_> =
-        choices.iter().map(|(_, text)| ui.painter().layout_no_wrap((*text).to_owned(), fonts::regular(fonts::BODY), Color32::PLACEHOLDER)).collect();
+    let galleys: Vec<_> = choices
+        .iter()
+        .map(|(_, text)| ui.painter().layout_no_wrap((*text).to_owned(), fonts::regular(fonts::BODY), Color32::PLACEHOLDER))
+        .collect();
     let widths: Vec<f32> = galleys.iter().map(|g| (g.size().x + 28.0).max(56.0).round()).collect();
     let (rect, mut group) = ui.allocate_exact_size(vec2(widths.iter().sum(), CONTROL_HEIGHT), Sense::hover());
     group.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, ui.is_enabled(), name));
@@ -190,7 +262,8 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, name: &str, value: &mut T, ch
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, format!("{name}: {text}")));
         if response.has_focus() {
             let step = ui.input_mut(|i| {
-                i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowRight)) - i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft))
+                i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowRight))
+                    - i32::from(i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft))
             });
             if step != 0 {
                 let next = (index as i32 + step).clamp(0, choices.len() as i32 - 1) as usize;
@@ -234,8 +307,20 @@ pub fn select<T: PartialEq + Clone>(ui: &mut Ui, name: &str, value: &mut T, choi
     let hot = hot(ui, &response).max(f32::from(u8::from(open)));
     let edge = if open { p.accent } else { p.edge };
     ui.painter().rect(rect, RADIUS, dim(ui, mix(p.control, p.control_hover, hot)), Stroke::new(1.0, dim(ui, edge)), StrokeKind::Inside);
-    clipped_text(ui, Rect::from_min_max(rect.min + vec2(11.0, 0.0), rect.max - vec2(30.0, 0.0)), current, fonts::regular(fonts::BODY), dim(ui, p.text));
-    ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::CENTER_CENTER, icon::CHEVRON_DOWN, fonts::icons(10.0), dim(ui, p.muted));
+    clipped_text(
+        ui,
+        Rect::from_min_max(rect.min + vec2(11.0, 0.0), rect.max - vec2(30.0, 0.0)),
+        current,
+        fonts::regular(fonts::BODY),
+        dim(ui, p.text),
+    );
+    ui.painter().text(
+        pos2(rect.right() - 16.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        icon::CHEVRON_DOWN,
+        fonts::icons(10.0),
+        dim(ui, p.muted),
+    );
     focus_ring(ui, &response, rect);
 
     // Arrow keys change the choice without opening the list, as in Windows.
@@ -317,11 +402,12 @@ pub struct Slider<'a> {
     width: f32,
     reading: Option<Box<dyn Fn(f32) -> String + 'a>>,
     default: Option<f32>,
+    level: Option<f32>,
 }
 
 impl<'a> Slider<'a> {
     pub fn new(name: &'a str, range: RangeInclusive<f32>) -> Self {
-        Self { name, range, step: 1.0, width: 200.0, reading: None, default: None }
+        Self { name, range, step: 1.0, width: 200.0, reading: None, default: None, level: None }
     }
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
@@ -335,6 +421,11 @@ impl<'a> Slider<'a> {
         self.reading = Some(Box::new(reading));
         self
     }
+    /// What is being heard right now, from 0 to 1, as a thin bar under the track.
+    pub fn level(mut self, level: f32) -> Self {
+        self.level = Some(level.clamp(0.0, 1.0));
+        self
+    }
     /// Double-click goes back to this value.
     pub fn default(mut self, value: f32) -> Self {
         self.default = Some(value);
@@ -344,8 +435,7 @@ impl<'a> Slider<'a> {
     pub fn show(self, ui: &mut Ui, value: &mut f32) -> Response {
         let p = Palette::of(ui);
         let reading_width = if self.reading.is_some() { 58.0 } else { 0.0 };
-        let (rect, mut response) =
-            ui.allocate_exact_size(vec2(self.width + reading_width, 24.0), Sense::click_and_drag());
+        let (rect, mut response) = ui.allocate_exact_size(vec2(self.width + reading_width, 24.0), Sense::click_and_drag());
         let track = Rect::from_min_size(rect.min, vec2(self.width, rect.height()));
         let (low, high) = (*self.range.start(), *self.range.end());
         let before = *value;
@@ -374,7 +464,8 @@ impl<'a> Slider<'a> {
         }
         use egui::accesskit::Action;
         let steps = ui.input(|i| {
-            i.num_accesskit_action_requests(response.id, Action::Increment) as i32 - i.num_accesskit_action_requests(response.id, Action::Decrement) as i32
+            i.num_accesskit_action_requests(response.id, Action::Increment) as i32
+                - i.num_accesskit_action_requests(response.id, Action::Decrement) as i32
         });
         if steps != 0 {
             *value = snap(*value + self.step * steps as f32);
@@ -401,6 +492,12 @@ impl<'a> Slider<'a> {
         let hot = hot(ui, &response).max(f32::from(u8::from(response.dragged())));
         let thumb = Rect::from_center_size(center, vec2(10.0, 16.0 + 2.0 * hot));
         ui.painter().rect(thumb, CornerRadius::same(3), dim(ui, p.bright), Stroke::new(2.0, p.canvas), StrokeKind::Outside);
+        if let Some(level) = self.level {
+            let bar = Rect::from_min_size(pos2(line.left(), line.bottom() + 6.0), vec2(line.width(), 2.0));
+            ui.painter().rect_filled(bar, CornerRadius::same(1), dim(ui, p.track));
+            let lit = Rect::from_min_size(bar.min, vec2(bar.width() * level, bar.height()));
+            ui.painter().rect_filled(lit, CornerRadius::same(1), dim(ui, if level > 0.92 { p.bad } else { p.good }));
+        }
         if let Some(text) = text {
             ui.painter().text(rect.right_center(), Align2::RIGHT_CENTER, text, fonts::regular(fonts::SMALL), dim(ui, p.muted));
         }
@@ -411,8 +508,8 @@ impl<'a> Slider<'a> {
     }
 }
 
-/// A row of colours. The chosen one has a tick.
-pub fn swatches(ui: &mut Ui, name: &str, value: &mut Color32, choices: &[(Color32, &str)]) -> Response {
+/// A row of colours. The chosen one has a tick; `None` when the colour in use isn't among them.
+pub fn swatches(ui: &mut Ui, name: &str, chosen: &mut Option<usize>, choices: &[(Color32, &str)]) -> Response {
     let p = Palette::of(ui);
     let side = 24.0;
     let gap = 8.0;
@@ -421,11 +518,11 @@ pub fn swatches(ui: &mut Ui, name: &str, value: &mut Color32, choices: &[(Color3
     for (index, (color, label)) in choices.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(rect.left() + index as f32 * (side + gap), rect.center().y - side / 2.0), Vec2::splat(side));
         let response = ui.interact(cell, group.id.with(index), Sense::click());
-        if response.clicked() && *value != *color {
-            *value = *color;
+        if response.clicked() && *chosen != Some(index) {
+            *chosen = Some(index);
             group.mark_changed();
         }
-        let selected = *value == *color;
+        let selected = *chosen == Some(index);
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, format!("{name}: {label}")));
         ui.painter().rect(cell, RADIUS, dim(ui, *color), Stroke::new(1.0, p.bright.gamma_multiply(0.16)), StrokeKind::Inside);
         if selected {
@@ -438,6 +535,20 @@ pub fn swatches(ui: &mut Ui, name: &str, value: &mut Color32, choices: &[(Color3
         response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*label);
     }
     group
+}
+
+/// Opens a picker for any colour. `changed()` is set each time the colour moves.
+pub fn color_button(ui: &mut Ui, name: &str, color: &mut Color32) -> Response {
+    let mut response = icon_button(ui, icon::PALETTE, name);
+    let mut changed = false;
+    Popup::menu(&response).id(response.id.with("picker")).gap(4.0).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.spacing_mut().slider_width = 220.0;
+        changed = egui::color_picker::color_picker_color32(ui, color, egui::color_picker::Alpha::Opaque);
+    });
+    if changed {
+        response.mark_changed();
+    }
+    response
 }
 
 /// A one-line text box.
@@ -459,12 +570,21 @@ fn field(ui: &mut Ui, name: &str, text: &mut String, hint: &str, width: f32, sec
         .password(secret)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .vertical_align(egui::Align::Center)
+        .align(Align2::LEFT_CENTER)
         .text_color(p.bright);
     let background = ui.painter().add(egui::Shape::Noop);
     let response = ui.put(rect.shrink2(vec2(11.0, 2.0)), edit).accessible_name(name);
-    let edge = if response.has_focus() { p.accent } else if response.hovered() { p.muted } else { p.edge };
-    ui.painter().set(background, egui::epaint::RectShape::new(rect, RADIUS, dim(ui, p.control), Stroke::new(1.0, dim(ui, edge)), StrokeKind::Inside));
+    let edge = if response.has_focus() {
+        p.accent
+    } else if response.hovered() {
+        p.muted
+    } else {
+        p.edge
+    };
+    ui.painter().set(
+        background,
+        egui::epaint::RectShape::new(rect, RADIUS, dim(ui, p.control), Stroke::new(1.0, dim(ui, edge)), StrokeKind::Inside),
+    );
     response
 }
 
@@ -528,7 +648,10 @@ pub fn meter(ui: &mut Ui, level: f32, peak: f32, size: Vec2) -> Response {
     let radius = CornerRadius::same((size.min_elem() / 2.0).min(2.0) as u8);
     let part = |from: f32, to: f32| -> Rect {
         if vertical {
-            Rect::from_min_max(pos2(rect.left(), egui::lerp(rect.bottom()..=rect.top(), to)), pos2(rect.right(), egui::lerp(rect.bottom()..=rect.top(), from)))
+            Rect::from_min_max(
+                pos2(rect.left(), egui::lerp(rect.bottom()..=rect.top(), to)),
+                pos2(rect.right(), egui::lerp(rect.bottom()..=rect.top(), from)),
+            )
         } else {
             Rect::from_min_max(pos2(egui::lerp(rect.x_range(), from), rect.top()), pos2(egui::lerp(rect.x_range(), to), rect.bottom()))
         }
