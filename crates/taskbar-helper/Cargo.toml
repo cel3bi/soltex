@@ -12,10 +12,29 @@ name = "SoltexTaskbar"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
 soltex-win.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core.workspace = true
+
+[dev-dependencies]
+soltex-taskbar.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Storage_Xps",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Pipes",
+    "Win32_System_StationsAndDesktops",
+] }
 
 [lints]
 workspace = true
