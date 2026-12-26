@@ -115,6 +115,16 @@ function Assert-Installed {
     if ($Version -and $entry.DisplayVersion -ne $Version) { throw "Installed apps shows version '$($entry.DisplayVersion)', expected '$Version'." }
 }
 
+# The uninstaller finishes from a copy in the temp folder, so wait for its results.
+function Wait-Uninstalled {
+    for ($i = 0; $i -lt 60 -and ((Test-Path -LiteralPath $dir) -or (Test-Path -LiteralPath $uninstallKey)); $i++) { Start-Sleep -Seconds 1 }
+    if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the program files.' }
+    if (Test-Path -LiteralPath $dir) {
+        $left = @(Get-ChildItem -LiteralPath $dir -Recurse -Force | ForEach-Object { $_.FullName.Substring($dir.Length + 1) })
+        throw "Uninstall left $dir with $($left.Count) things in it: $(($left | Select-Object -First 20) -join ', ')"
+    }
+}
+
 Write-Host '1. First install with the sign-in task'
 $code = Invoke-Program $setupPath ($silent + '/TASKS=startup') 300
 if ($code -ne 0) { throw "Setup exited with $code." }
@@ -149,12 +159,10 @@ $app = Start-Soltex
 $uninstaller = (Get-ItemProperty -LiteralPath $uninstallKey).UninstallString.Trim('"')
 $code = Invoke-Program $uninstaller $silent 300
 if ($code -ne 0) { throw "Uninstall exited with $code." }
-# The uninstaller finishes from a copy in the temp folder, so wait for its results.
-for ($i = 0; $i -lt 60 -and ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $uninstallKey)); $i++) { Start-Sleep -Seconds 1 }
+Wait-Uninstalled
 if (-not $app.HasExited) { throw 'Uninstall left the running Soltex running.' }
 $left = @(Get-InstalledProcess)
 if ($left.Count -gt 0) { throw "Uninstall left Soltex processes running: $(($left | ForEach-Object { $_.ProcessName }) -join ', ')." }
-if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the program files.' }
 if (Test-Path -LiteralPath $shortcut) { throw 'Uninstall left the Start menu shortcut.' }
 if (Test-Path -LiteralPath $uninstallKey) { throw 'Uninstall left the Installed apps entry.' }
 if ($null -ne (Get-RunValue)) { throw 'Uninstall left the sign-in entry.' }
@@ -183,8 +191,7 @@ if ($From) {
     $uninstaller = (Get-ItemProperty -LiteralPath $uninstallKey).UninstallString.Trim('"')
     $code = Invoke-Program $uninstaller $silent 300
     if ($code -ne 0) { throw "Uninstall exited with $code." }
-    for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $dir); $i++) { Start-Sleep -Seconds 1 }
-    if (Test-Path -LiteralPath $dir) { throw "Uninstall left $dir." }
+    Wait-Uninstalled
 }
 
 Write-Host 'Install, --quit, upgrade while running and uninstall while running all worked.'
