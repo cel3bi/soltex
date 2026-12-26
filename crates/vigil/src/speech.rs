@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use windows::Win32::Media::Audio::WAVEFORMATEX;
 use windows::Win32::Media::Speech::{
@@ -150,8 +151,11 @@ impl Drop for Draft {
     }
 }
 
-/// On a thread of its own: the voices want a single-threaded apartment, and take their time.
+/// On a thread of its own: the voices want a single-threaded apartment, and take their time. One at a time: two that speak at once
+/// can end the whole program.
 fn apart<T: Send>(home: &Home, work: impl FnOnce() -> Result<T> + Send) -> Option<T> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let result = std::thread::scope(|scope| {
         let thread = scope.spawn(|| {
             fs::create_dir_all(home.sounds().join("spoken"))?;
@@ -309,6 +313,22 @@ mod tests {
         prepare_speech(&home, &config);
         assert!(said(&home, &config).is_some());
         assert_eq!(fs::read_dir(home.sounds().join("spoken")).unwrap().count(), 3); // and nothing half-made
+    }
+
+    #[test]
+    fn many_can_ask_at_once() {
+        std::thread::scope(|scope| {
+            for lane in 0..4 {
+                scope.spawn(move || {
+                    let home = Scratch::new();
+                    for step in 0..4 {
+                        let words = Some(format!("Step {step} away {lane}."));
+                        let config = VigilConfig { voice: AlarmVoice::Spoken, voice_text: words, ..Default::default() };
+                        prepare_speech(&home, &config);
+                    }
+                });
+            }
+        });
     }
 
     #[test]
