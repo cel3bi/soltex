@@ -4,8 +4,7 @@
 
 ## How it was tested
 
-<!-- Test suites you ran, pages you checked, and the Windows version. Mention anything you could not test. -->
+<!-- Tests you ran, pages you checked, and the Windows version. Mention anything you could not test. -->
 
-- [ ] Builds with no warnings (`dotnet build Soltex.sln -c Release`)
-- [ ] Relevant test suites pass (see docs/BUILDING.md)
+- [ ] `cargo fmt`, `cargo clippy` and `cargo test` pass
 - [ ] Any new change to Windows can be undone and is off by default
