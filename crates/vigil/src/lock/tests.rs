@@ -303,7 +303,7 @@ impl Vigil {
         self.expect(&format!("Wrong PIN entered ({nth})."));
     }
 
-    /// Nothing typed counts for a moment after a wrong try.
+    /// Nothing is checked for a moment after a wrong try.
     fn settle(&self) {
         std::thread::sleep(Duration::from_millis(1300));
     }
@@ -409,6 +409,29 @@ fn mistakes_that_are_not_a_pin_never_count() {
     vigil.never("Wrong PIN");
     vigil.never("Countdown");
     vigil.gone();
+}
+
+/// Whoever sees that it was wrong types it again at once. That one waits for its turn; none of it is lost.
+#[test]
+fn the_next_one_can_be_typed_right_after_a_wrong_one() {
+    let vigil = Vigil::locked(USUAL, |_| ());
+    vigil.wrong(1);
+    std::thread::sleep(Duration::from_millis(500));
+    vigil.unlock();
+    vigil.gone();
+    vigil.never("Wrong PIN entered (2).");
+}
+
+/// More was typed than needed. The rest of it isn't the start of the next one.
+#[test]
+fn the_end_of_a_wrong_one_is_left_out() {
+    let vigil = Vigil::locked(USUAL, |_| ());
+    vigil.wrong(1);
+    vigil.drive("type 99");
+    vigil.settle();
+    vigil.unlock();
+    vigil.gone();
+    vigil.never("Wrong PIN entered (2).");
 }
 
 #[test]

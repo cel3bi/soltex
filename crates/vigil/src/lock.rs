@@ -79,13 +79,15 @@ struct Typed {
     count: usize,
     /// A letter was typed: whatever this is, it isn't a PIN, so it's never checked.
     spoiled: bool,
+    /// All there, and checked as soon as the pause after a wrong one is over.
+    waits: bool,
 }
 
 impl Typed {
     fn clear(&mut self) {
         self.keys.fill('\0');
         std::hint::black_box(&self.keys);
-        (self.count, self.spoiled) = (0, false);
+        (self.count, self.spoiled, self.waits) = (0, false, false);
     }
 }
 
@@ -226,7 +228,10 @@ struct Lock {
     latest_zero: i64,
     last_count: Option<i32>,
     last_stretch: bool,
+    /// Keys are left out until then, and for this much longer after each: they belong to something typed before.
     discard_until: i64,
+    discard_gap: i64,
+    /// Nothing is checked before then.
     blocked_until: i64,
     last_input: i64,
     last_wrong: i64,
@@ -298,7 +303,7 @@ impl Lock {
             evidence: None,
             usb: None,
             charger: None,
-            typed: Typed { keys: ['\0'; MAX_PASSWORD], count: 0, spoiled: false },
+            typed: Typed { keys: ['\0'; MAX_PASSWORD], count: 0, spoiled: false, waits: false },
             verifying: None,
             wrong_tries: 0,
             remote_prompt: false,
@@ -308,6 +313,7 @@ impl Lock {
             last_count: None,
             last_stretch: false,
             discard_until: LONG_AGO,
+            discard_gap: 0,
             blocked_until: LONG_AGO,
             last_input: now,
             last_wrong: LONG_AGO,
@@ -541,7 +547,7 @@ impl Lock {
                 // they were typing, or the tail of a right PIN would count as a wrong one.
                 self.input(Input::Pointer);
                 self.clear_typed();
-                self.discard_until = tick_ms() + 1000;
+                (self.discard_until, self.discard_gap) = (tick_ms() + 1000, 1000);
             }
             News::RemoteSession(on) => {
                 if self.deadline.is_none() && !self.remote_prompt {
@@ -833,10 +839,10 @@ impl Lock {
             }
         }
         if !matches!(input, Input::Pointer | Input::Quiet) && now < self.discard_until {
-            self.discard_until = now + 1000;
+            self.discard_until = now + self.discard_gap;
             return;
         }
-        if self.verifying.is_some() || now < self.blocked_until {
+        if self.verifying.is_some() || self.typed.waits {
             return;
         }
         let awake = self.shared.phase() == Phase::Awake;
@@ -976,6 +982,10 @@ impl Lock {
             }
             return;
         }
+        if tick_ms() < self.blocked_until {
+            self.typed.waits = true;
+            return;
+        }
         let attempt = Attempt(self.typed.keys[..self.typed.count].iter().collect());
         self.clear_typed();
         self.verifying = Some(tick_ms());
@@ -1019,6 +1029,8 @@ impl Lock {
         self.home.log(format!("Wrong PIN entered ({}).", self.wrong_tries));
         (self.last_wrong, self.last_input) = (now, now);
         self.blocked_until = now + if self.wrong_tries >= 3 { 4000 } else { 1200 };
+        // Nobody has read that it was wrong yet. Keys from now are still the end of it, and mustn't be the start of the next one.
+        (self.discard_until, self.discard_gap) = (now + 400, 300);
         if self.deadline.is_some() {
             let at = self.now();
             self.stage().wrong_again(at);
@@ -1390,6 +1402,10 @@ impl Lock {
         self.update_cover();
         self.count(now);
         let phase = self.shared.phase();
+        if self.typed.waits && now >= self.blocked_until {
+            self.typed.waits = false;
+            self.submit();
+        }
         if self.verifying.is_some_and(|since| now - since > 20_000) {
             // Windows doesn't answer. If it does after all, that still counts.
             self.checked(PinCheck::Unavailable, false, None);
