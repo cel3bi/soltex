@@ -97,7 +97,11 @@ def main() -> None:
         folder = Path(package["manifest_path"]).parent
         found = [path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip() for path in licence_files(folder, chosen)]
         authors = ", ".join(re.sub(r"\s*<[^>]*>", "", author) for author in package["authors"])
-        text = "\n\n".join(found) or f"Licensed under {' and '.join(chosen)}." + (f" By {authors}." if authors else "")
+        if not found:
+            # The library came without its licence text.
+            found = [f"Copyright (c) {authors or 'the authors of ' + package['name']}"]
+            found += [(EXTRA / "standard" / f"{licence}.txt").read_text(encoding="utf-8").strip() for licence in chosen]
+        text = "\n\n".join(found)
         texts.setdefault(text, []).append(f"{name} ({' and '.join(chosen)})")
 
     line = "-" * 80
