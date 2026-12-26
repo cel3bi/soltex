@@ -191,7 +191,12 @@ impl<'a> Row<'a> {
         let result = control(&mut child);
         let used = child.min_rect().size().ceil();
         if known != Some(used) {
-            ui.ctx().data_mut(|d| d.insert_temp(id, (full, used)));
+            // What grew may have been held back by the room it had, so it is measured afresh.
+            if known.is_some_and(|known| used.x > known.x) {
+                ui.ctx().data_mut(|d| d.remove::<(f32, Vec2)>(id));
+            } else {
+                ui.ctx().data_mut(|d| d.insert_temp(id, (full, used)));
+            }
             ui.ctx().request_discard("row control size");
         }
         if self.line {

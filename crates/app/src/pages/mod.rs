@@ -2,6 +2,7 @@
 
 mod audio;
 mod cooling;
+mod desktop;
 mod dewindows;
 mod explorer;
 mod extras;

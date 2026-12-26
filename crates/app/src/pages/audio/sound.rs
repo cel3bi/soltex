@@ -11,6 +11,7 @@ use soltex_audio::{Audio, Pending, levels};
 use soltex_ui::{Tone, hint, icon, link, option_row, section, toggle_button};
 
 use super::held::Held;
+use crate::app::App;
 
 pub const OUTPUT: &str = "Play sound on";
 pub const INPUT: &str = "Microphone";
@@ -54,7 +55,7 @@ fn rank(kind: DeviceKind) -> u8 {
 
 impl SoundTab {
     /// Returns something to tell the person.
-    pub fn ui(&mut self, ui: &mut Ui, audio: &Audio) -> Option<(Tone, String)> {
+    pub fn ui(&mut self, ui: &mut Ui, app: &App, audio: &Audio) -> Option<(Tone, String)> {
         let sound = audio.sound();
         match sound.reading {
             Reading::Starting => {
@@ -75,12 +76,12 @@ impl SoundTab {
         let message = if ui.available_width() >= SIDE_BY_SIDE {
             ui.spacing_mut().item_spacing.x = GAP;
             ui.columns(2, |columns| {
-                let first = output.ui(&mut columns[0], audio, &sound.output);
-                first.or(input.ui(&mut columns[1], audio, &sound.input))
+                let first = output.ui(&mut columns[0], app, audio, &sound.output);
+                first.or(input.ui(&mut columns[1], app, audio, &sound.input))
             })
         } else {
-            let first = output.ui(ui, audio, &sound.output);
-            first.or(input.ui(ui, audio, &sound.input))
+            let first = output.ui(ui, app, audio, &sound.output);
+            first.or(input.ui(ui, app, audio, &sound.input))
         };
         // Levels move on their own; nothing else asks for the next drawing.
         ui.ctx().request_repaint_after(Duration::from_millis(33));
@@ -89,10 +90,10 @@ impl SoundTab {
 }
 
 impl Column {
-    fn ui(&mut self, ui: &mut Ui, audio: &Audio, side: &Side) -> Option<(Tone, String)> {
+    fn ui(&mut self, ui: &mut Ui, app: &App, audio: &Audio, side: &Side) -> Option<(Tone, String)> {
         ui.spacing_mut().item_spacing = vec2(8.0, 2.0);
         let is_output = side.direction == Direction::Output;
-        let mut message = self.answers();
+        let mut message = self.answers(app);
         section(ui, if is_output { OUTPUT } else { INPUT }, "");
 
         if side.choices.is_empty() {
@@ -148,14 +149,18 @@ impl Column {
         message
     }
 
-    fn answers(&mut self) -> Option<(Tone, String)> {
+    fn answers(&mut self, app: &App) -> Option<(Tone, String)> {
         let mut message = None;
         if let Some((_, answer)) = &mut self.choosing
             && let Some(result) = answer.try_take()
         {
             self.choosing = None;
             // The tick has moved already; only a failure needs words.
-            message = result.err().map(|error| (Tone::Warn, error.to_string()));
+            match result {
+                Ok(chosen) if chosen.direction == Direction::Output => app.follow_output(&chosen.id),
+                Ok(_) => {}
+                Err(error) => message = Some((Tone::Warn, error.to_string())),
+            }
         }
         if let Some((_, answer)) = &mut self.muting
             && let Some(result) = answer.try_take()

@@ -6,14 +6,17 @@ mod args;
 mod crash;
 mod dialogs;
 mod hub;
+mod icons;
 mod instance;
 mod job;
+mod menu;
 mod pages;
 mod search;
 mod settings;
 mod shell;
 #[cfg(test)]
 mod shell_tests;
+mod shortcuts;
 mod startup;
 mod system;
 mod tray;
@@ -30,13 +33,18 @@ use crate::app::App;
 use crate::hub::{Event, Hub};
 use crate::instance::Instance;
 use crate::settings::{Destination, TRAY_NOTICE_SHOWN};
-use crate::tray::{Item, Tray};
+use crate::tray::Tray;
 use crate::window::Closed;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if soltex_customize::is_system_request(&arguments) {
         return ExitCode::from(soltex_customize::run_system_request(&arguments) as u8);
+    }
+    if let Some((mode, rest)) = arguments.split_first()
+        && mode == args::AUDIO_HOST
+    {
+        return ExitCode::from(soltex_engine::host::run_audio_host(rest) as u8);
     }
     let options = match args::Options::parse(arguments) {
         Ok(options) => options,
@@ -89,9 +97,12 @@ fn start(options: &args::Options) -> Result<ExitCode, String> {
     let app = Arc::new(App::new(Arc::clone(&hub), data, options.profile.is_some()));
     crash::install(app.crash_folder());
     app.start();
+    if options.tray && app.settings.get(&settings::START_AUDIO) {
+        app.start_channels();
+    }
     app.welcome();
     let menu = Arc::clone(&app);
-    let tray = Tray::start(Arc::clone(&hub), move || tray_menu(&menu));
+    let tray = Tray::start(Arc::clone(&hub), move || menu::items(&menu));
     if let Some(tray) = &tray {
         app.use_notifications(tray.speaker());
     }
@@ -123,15 +134,18 @@ fn run(app: &Arc<App>, tray: Option<&Tray>, first: Option<(Destination, Option<S
             Event::Show => open = Some(None),
             Event::Go(page, anchor) => open = Some(Some((page, anchor))),
             Event::Quit(answer) => {
-                let goes = app.may_quit();
+                let goes = app.may_quit(answer.is_some());
                 if let Some(answer) = answer {
                     let _ = answer.send(goes);
                 }
                 if goes {
                     return Ok(());
                 }
+                // It has a question to ask.
+                open = Some(None);
             }
-            Event::SystemLook | Event::Refresh => {}
+            Event::SystemLook => app.follow_look(),
+            Event::Refresh => {}
         }
     }
 }
@@ -155,17 +169,4 @@ fn command_from_later_launch(hub: &Hub, command: u8) -> bool {
         }
         _ => false,
     }
-}
-
-fn tray_menu(app: &Arc<App>) -> Vec<Item> {
-    let send = |event: fn() -> Event| {
-        let hub = Arc::clone(&app.hub);
-        move || hub.send(event())
-    };
-    vec![
-        Item::action("Open Soltex", send(|| Event::Show)),
-        Item::action("Audio", send(|| Event::Go(Destination::Audio, None))),
-        Item::Separator,
-        Item::action("Quit Soltex", send(|| Event::Quit(None))),
-    ]
 }

@@ -112,10 +112,6 @@ impl Search {
         *self = Self { open: true, just_opened: true, ..Self::default() };
     }
 
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
     /// Draws the box and returns what was chosen.
     pub fn show(&mut self, ctx: &egui::Context, entries: &[Entry], glyph: impl Fn(Destination) -> &'static str) -> Option<Entry> {
         const SHOWN: usize = 9;

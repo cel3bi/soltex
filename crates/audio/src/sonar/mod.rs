@@ -7,6 +7,8 @@ mod automatic;
 mod client;
 mod discovery;
 mod http;
+#[cfg(any(test, feature = "testing"))]
+pub mod pretend;
 mod protocol;
 mod service;
 mod settings;

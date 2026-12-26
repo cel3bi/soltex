@@ -6,6 +6,8 @@ mod identity;
 mod mixer;
 pub(crate) mod models;
 mod pipe;
+#[cfg(feature = "testing")]
+mod pretend;
 mod probe;
 mod protocol;
 mod server;
@@ -19,6 +21,8 @@ pub use models::{
     AudioBus, AudioProfile, ChannelProfile, ChannelState, ChannelStatus, Endpoint, ForBus, HostSnapshot, MicrophoneTest, PathStatus,
     PerBus, QueueStatus, StreamMixProfile, StreamMixStatus, StreamSend, StreamSourceStatus,
 };
+#[cfg(feature = "testing")]
+pub use pretend::PretendEngine;
 pub use server::run_audio_host;
 pub use service::{AudioService, Changed, Watch};
 pub use store::{PROFILE_FILE, load_profile, save_profile};

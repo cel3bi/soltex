@@ -22,6 +22,8 @@ sha2 = "0.10"
 soltex-audio.workspace = true
 soltex-cooling.workspace = true
 soltex-customize.workspace = true
+soltex-desktop.workspace = true
+soltex-engine.workspace = true
 soltex-system.workspace = true
 soltex-taskbar.workspace = true
 soltex-tools.workspace = true
@@ -55,6 +57,8 @@ winresource = "0.1"
 
 [dev-dependencies]
 egui_kittest = { workspace = true }
+soltex-audio = { workspace = true, features = ["testing"] }
+soltex-engine = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

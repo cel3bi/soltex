@@ -111,7 +111,7 @@ fn devices_are_listed_by_names_a_person_can_tell_apart() {
             // Both would be "Headphones".
             pair("Headphones (Interface)", "Headphones (Interface)"),
             pair("Headphones (Headset)", "Headphones (Headset)"),
-            pair("CABLE Input (VB-Audio Virtual Cable) (virtual cable)", "CABLE Input"),
+            pair("CABLE Input (VB-Audio Virtual Cable)", "CABLE Input"),
         ]
     );
     assert!(view.outputs().iter().all(|choice| choice.is_connected && choice.id != "gone"));

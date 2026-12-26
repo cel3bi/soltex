@@ -379,3 +379,49 @@ fn automatic_dark_mode_has_two_times_and_takes_over_two_rows() {
     assert_eq!(window.app.dark_mode(), before, "both can't be the same");
     assert_eq!(window.view.query_all_by_label_contains("Set by automatic dark mode").count(), 2);
 }
+
+#[test]
+fn groups_and_widgets_are_put_on_the_desktop_and_taken_off() {
+    let mut window = window(vec2(1120.0, 900.0), still(), Some(Destination::Desktop), |_| {});
+    window.shot("page-desktop-empty");
+    window.click(Role::Button, "Empty group");
+    window.until("the group", |w| w.has(Role::Button, "Rename New group"));
+    let folder = window.app.data.clone();
+    lock(&window.app.made_up).picked = vec![folder.clone()];
+    window.click(Role::Button, "Show a folder\u{2026}");
+    window.until("the folder", |w| w.app.desktop().groups.0.len() == 2);
+    assert_eq!(window.app.desktop().groups.0[1].folder.as_deref(), folder.to_str());
+
+    window.click(Role::Button, "Rename New group");
+    window.until("the box", |w| w.has(Role::TextInput, "Group name"));
+    window.view.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    window.view.run();
+    window.view.event(egui::Event::Text("Games".to_owned()));
+    window.view.run();
+    window.shot("page-desktop-rename");
+    window.keys(&[Key::Enter]);
+    window.until("the name", |w| w.app.desktop().groups.0[0].title == "Games");
+
+    window.click(Role::Switch, "Clock");
+    window.click(Role::Switch, "CPU and memory");
+    assert_eq!(window.app.desktop().widgets.0.len(), 2);
+    window.click(Role::Switch, soltex_desktop::ARRANGE);
+    assert!(window.app.desktop().arrange.0);
+    window.shot("page-desktop");
+
+    window.click(Role::Button, "Remove Games");
+    assert_eq!(window.app.desktop().groups.0.len(), 1);
+    window.click(Role::Button, "Undo");
+    assert!(window.app.desktop().groups.0.iter().any(|group| group.title == "Games"));
+}
+
+#[test]
+fn a_video_becomes_the_wallpaper_and_goes_again() {
+    let mut window = window(vec2(460.0, 900.0), still(), Some(Destination::Desktop), |_| {});
+    lock(&window.app.made_up).picked = vec![r"C:\Videos\waves.mp4".into()];
+    window.click(Role::Button, "Choose video\u{2026}");
+    window.until("the video", |w| w.app.desktop().wallpaper.0.as_deref() == Some(r"C:\Videos\waves.mp4"));
+    window.shot("page-desktop-narrow");
+    window.click(Role::Button, "Remove the video background");
+    assert!(window.app.desktop().wallpaper.0.is_none());
+}

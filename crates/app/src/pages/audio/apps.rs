@@ -14,6 +14,7 @@ use soltex_ui::{Row, Tone, hint, icon, select, toggle_button};
 
 use super::held::Held;
 use crate::app::{Action, App};
+use crate::icons::Icons;
 
 /// Below this width an app's output goes under its volume.
 const ONE_LINE: f32 = 680.0;
@@ -24,6 +25,7 @@ const OUTPUT: f32 = 190.0;
 pub struct AppsTab {
     apps: HashMap<String, Known>,
     moving: Option<Moving>,
+    icons: Icons,
 }
 
 /// What is remembered for an app between drawings.
@@ -119,7 +121,9 @@ impl AppsTab {
             select(ui, &format!("Where {} plays", found.name), target, &choices, OUTPUT);
         };
 
-        let row = Row::new(&found.name).hint(&found.status).picture(None, icon::APP);
+        let program = found.sessions.first().and_then(|session| session.executable_path.as_deref());
+        let picture = program.and_then(|path| self.icons.of(ui.ctx(), path));
+        let row = Row::new(&found.name).hint(&found.status).picture(picture, icon::APP);
         let row = if last || (!one_line && movable.is_some()) { row.last() } else { row };
         row.show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);

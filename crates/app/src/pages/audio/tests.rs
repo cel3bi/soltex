@@ -13,7 +13,7 @@ use soltex_audio::backend::{
 };
 use soltex_audio::devices::{DeviceState, Direction, Role as For};
 use soltex_audio::routing::{AppPolicies, AppPolicy};
-use soltex_audio::sonar::{SonarApi, SonarPc};
+use soltex_audio::sonar::{SonarApi, SonarPc, pretend};
 use soltex_audio::{Audio, AudioService, Error, Result, SonarService, Time};
 
 use crate::app::App;
@@ -23,10 +23,10 @@ use crate::shell_tests::{Window, still, window};
 
 /// The devices and apps of a made-up PC.
 #[derive(Default)]
-struct Pc {
+pub struct Pc {
     outputs: Vec<(&'static str, &'static str)>,
-    inputs: Vec<(&'static str, &'static str)>,
-    defaults: HashMap<Direction, String>,
+    pub inputs: Vec<(&'static str, &'static str)>,
+    pub defaults: HashMap<Direction, String>,
     levels: HashMap<String, Level>,
     apps: Vec<(u32, &'static str, SessionLevel)>,
     /// Where an app was sent. Missing is the Windows default.
@@ -34,7 +34,7 @@ struct Pc {
     refuses: bool,
 }
 
-type Shared = Arc<Mutex<Pc>>;
+pub type Shared = Arc<Mutex<Pc>>;
 
 struct Card(Shared);
 struct Needle;
@@ -174,7 +174,7 @@ impl SonarPc for NoSonar {
     }
 }
 
-fn plugged_in() -> Pc {
+pub fn plugged_in() -> Pc {
     let playing = |volume| SessionLevel { state: SessionState::Active, volume, muted: false, peak: Some(0.1) };
     Pc {
         outputs: vec![
@@ -189,7 +189,11 @@ fn plugged_in() -> Pc {
     }
 }
 
-fn connect(app: &App, pc: &Shared, folder: &Path) {
+pub fn connect(app: &App, pc: &Shared, folder: &Path) {
+    connect_with(app, pc, folder, Box::new(NoSonar));
+}
+
+pub fn connect_with(app: &App, pc: &Shared, folder: &Path, sonar: Box<dyn SonarPc>) {
     let hub = Arc::clone(&app.hub);
     let changed: soltex_audio::Changed = Arc::new(move || hub.send(Event::Refresh));
     let (card, apps) = (Arc::clone(pc), Arc::clone(pc));
@@ -199,7 +203,7 @@ fn connect(app: &App, pc: &Shared, folder: &Path) {
         &folder.join("AppRouting"),
         Arc::clone(&changed),
     );
-    app.use_audio(Audio::from_parts(audio, SonarService::with_backend(Box::new(NoSonar), &folder.join("Channels"), changed)));
+    app.use_audio(Audio::from_parts(audio, SonarService::with_backend(sonar, &folder.join("Channels"), changed)));
 }
 
 fn open(size: egui::Vec2, pc: Pc) -> (Window, Shared) {
@@ -294,4 +298,60 @@ fn search_opens_the_right_tab_and_narrow_windows_fit() {
     let (mut empty, _) = open(vec2(1120.0, 780.0), Pc::default());
     empty.until("nothing", |w| w.view.query_by_label("No headphones or speakers are connected.").is_some());
     empty.shot("page-audio-empty");
+}
+
+#[test]
+fn sonar_is_set_from_its_own_tab() {
+    let sonar = Arc::new(Mutex::new(pretend::Engine::default()));
+    let (pc, engine) = (Arc::new(Mutex::new(plugged_in())), Arc::clone(&sonar));
+    let mut window = window(vec2(1120.0, 1300.0), still(), Some(Destination::Audio), move |app: &App| {
+        connect_with(app, &pc, &app.data.join("Audio"), Box::new(pretend::Pc(engine)));
+    });
+    window.until("the tab", |w| w.has(Role::Tab, "Sonar"));
+    window.click(Role::Tab, "Sonar");
+    window.until("the channels", |w| w.has(Role::Slider, "Sonar Game volume"));
+    window.shot("page-audio-sonar");
+    // Linked: one choice moves all four.
+    window.click(Role::ComboBox, "Sonar plays on");
+    window.click(Role::ListBoxOption, "USB Speaker");
+    window.until("the output", |_| (0..4).all(|bus| lock(&sonar).output(bus) == "{speakers}"));
+    assert_eq!(lock(&sonar).output(4), "{mic}");
+
+    window.click(Role::Button, "Mute Sonar Chat");
+    window.until("the mute", |w| {
+        w.has(Role::Button, "Unmute Sonar Chat") && lock(&sonar).changes.iter().any(|c| c.contains("chatRender/Mute"))
+    });
+
+    window.click(Role::Switch, super::sonar::LINKED);
+    window.until("a device of its own", |w| w.has(Role::ComboBox, "Where Media plays"));
+    window.click(Role::ComboBox, "Where Media plays");
+    window.click(Role::ListBoxOption, "Studio 5");
+    window.until("one channel", |_| lock(&sonar).output(2) == "{phones}" && lock(&sonar).output(0) == "{speakers}");
+
+    window.click(Role::Button, "Open Apps in Sonar");
+    window.until("the apps", |w| w.has(Role::ComboBox, "Channel of Example"));
+    window.click(Role::ComboBox, "Channel of Example");
+    window.click(Role::ListBoxOption, "Media");
+    window.until("the move", |_| lock(&sonar).apps[0]["deviceId"] == "virtual-2");
+    window.click(Role::Button, &format!("Open {}", super::sonar::FAVORITES));
+    window.click(Role::Button, &format!("Open {}", super::sonar::AUTOMATIC));
+    window.shot("page-audio-sonar-open");
+}
+
+#[test]
+fn sonar_that_is_not_running_says_what_to_do() {
+    let sonar = Arc::new(Mutex::new(pretend::Engine::default()));
+    lock(&sonar).running = false;
+    let (pc, engine) = (Arc::new(Mutex::new(plugged_in())), Arc::clone(&sonar));
+    let mut window = window(vec2(460.0, 900.0), still(), Some(Destination::Audio), move |app: &App| {
+        connect_with(app, &pc, &app.data.join("Audio"), Box::new(pretend::Pc(engine)));
+    });
+    window.until("the tab", |w| w.has(Role::Tab, "Sonar"));
+    window.click(Role::Tab, "Sonar");
+    window.until("the advice", |w| w.has(Role::Button, "Try again"));
+    window.shot("page-audio-sonar-off");
+    lock(&sonar).running = true;
+    window.click(Role::Button, "Try again");
+    window.until("the channels", |w| w.has(Role::Slider, "Sonar Game volume"));
+    window.shot("page-audio-sonar-narrow");
 }

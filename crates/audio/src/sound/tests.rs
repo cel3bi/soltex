@@ -7,7 +7,7 @@ use crate::backend::{FoundDevice, Level};
 use crate::devices::{Defaults, DeviceState, Role};
 use crate::names::{DeviceKind, Hardware};
 use crate::service::tests as windows;
-use crate::sonar::tests as engine;
+use crate::sonar::pretend as engine;
 use crate::worker::lock;
 
 const SONAR_OUT: &str = "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)";
@@ -43,7 +43,7 @@ fn devices(output: &str, input: &str) -> Devices {
 }
 
 fn answering(change: impl FnOnce(&mut engine::Engine)) -> Sonar {
-    let mut engine = engine::Engine::new();
+    let mut engine = engine::Engine::default();
     change(&mut engine);
     Sonar { state: SonarState::Connected, now: Some(engine.snapshot().unwrap()), ..Sonar::default() }
 }
@@ -131,7 +131,7 @@ impl Bench {
                 pc.defaults.insert((Direction::Input, role), "{sonarmic}".to_owned());
             }
         }
-        let engine = Arc::new(Mutex::new(engine::Engine::new()));
+        let engine = Arc::new(Mutex::new(engine::Engine::default()));
         let service = windows::service(&pc, &folder.join("AppRouting"), Arc::new(|| {}));
         let sonar = SonarService::with_backend(Box::new(engine::Pc(engine.clone())), &folder.join("Channels"), Arc::new(|| {}));
         Self { audio: Some(Audio::from_parts(service, sonar)), pc, engine, folder }

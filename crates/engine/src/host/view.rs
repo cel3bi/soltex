@@ -210,7 +210,8 @@ impl AudioView {
                 let count = seen.entry(&endpoint.name).or_default();
                 *count += 1;
                 let number = if *count > 1 { format!(" ({count})") } else { String::new() };
-                let cable = if endpoint.transport_id.is_some() { " (virtual cable)" } else { "" };
+                let says_so = endpoint.name.to_lowercase().contains("cable");
+                let cable = if endpoint.transport_id.is_some() && !says_so { " (virtual cable)" } else { "" };
                 let away = if endpoint.is_active { "" } else { AWAY };
                 DeviceChoice {
                     id: endpoint.id.clone(),

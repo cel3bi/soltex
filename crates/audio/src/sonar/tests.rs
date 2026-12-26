@@ -1,84 +1,20 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::automatic::Automatic;
+use super::pretend::{Engine, Pc, device};
 use super::protocol::{parse_app_device, parse_flag, parse_sessions};
 use super::*;
 use crate::devices::{Direction, OutputReason};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::names::DeviceKind;
 use crate::worker::lock;
 
-const BUSES: [&str; 5] = ["game", "chat", "media", "aux", "mic"];
-const ROLES: [&str; 5] = ["game", "chatRender", "media", "aux", "chatCapture"];
-
-/// A Sonar that behaves like the real one, made of its own answers.
-pub(crate) struct Engine {
-    pub(crate) installed: bool,
-    pub(crate) running: bool,
-    pub(crate) devices: Vec<Value>,
-    routes: Vec<Value>,
-    volumes: Value,
-    apps: Value,
-    chat_mix: Value,
-    fallback: bool,
-    /// Accepts changes but doesn't carry them out.
-    pub(crate) ignores: bool,
-    /// Fails to list apps, with this message.
-    apps_fail: Option<&'static str>,
-    /// Doesn't move apps that already play.
-    apps_stay: bool,
-    asked: Vec<String>,
-    changes: Vec<String>,
-}
-
-pub(crate) fn device(id: &str, name: &str, flow: &str, role: &str, own: bool) -> Value {
-    json!({ "id": id, "friendlyName": name, "dataFlow": flow, "role": role, "state": "active", "isVad": own })
-}
-
 impl Engine {
-    pub(crate) fn new() -> Self {
-        let own = "SteelSeries Sonar (SteelSeries Sonar Virtual Audio Device)";
-        // The microphone has a playback device with the same role as its recording device.
-        let mut devices = vec![device("mic-monitor", own, "render", "chatCapture", true)];
-        for (index, role) in ROLES.iter().enumerate() {
-            devices.push(device(&format!("virtual-{index}"), own, if index == 4 { "capture" } else { "render" }, role, true));
-        }
-        devices.push(device("{phones}", "Headphones (Studio 5)", "render", "none", false));
-        devices.push(device("{speakers}", "Speakers (USB Speaker)", "render", "none", false));
-        devices.push(device("{mic}", "Microphone (Desk Mic)", "capture", "none", false));
-        devices.push(device("{webcam}", "Microphone (Webcam)", "capture", "none", false));
-        let route = |bus: &&str| json!({ "id": bus, "deviceId": if *bus == "mic" { "{mic}" } else { "{phones}" }, "isRunning": true });
-        let level = |volume: f64, muted: bool| json!({ "classic": { "volume": volume, "muted": muted } });
-        Self {
-            installed: true,
-            running: true,
-            devices,
-            routes: BUSES.iter().map(route).collect(),
-            volumes: json!({
-                "masters": level(0.73, true),
-                "devices": ROLES.iter().map(|role| ((*role).to_owned(), level(0.41, false))).collect::<serde_json::Map<_, _>>(),
-            }),
-            apps: json!([{ "deviceId": "virtual-0", "dataFlow": "render", "audioSessions": [
-                { "id": "session-a", "processId": 42, "displayName": "Example", "processName": "example.exe", "state": "active", "isSystemSound": false },
-                { "id": "session-b", "processId": 43, "displayName": "", "processName": "other.exe", "state": "inactive", "isSystemSound": false,
-                  "routingErrorDetected": true },
-                { "id": "sounds", "processId": 0, "displayName": "System", "processName": "", "state": "active", "isSystemSound": true },
-            ] }]),
-            chat_mix: json!({ "balance": 0.0, "state": "enabled" }),
-            fallback: false,
-            ignores: false,
-            apps_fail: None,
-            apps_stay: false,
-            asked: Vec::new(),
-            changes: Vec::new(),
-        }
-    }
-
     pub(crate) fn snapshot(&self) -> Result<SonarSnapshot> {
         let text = |list: &[Value]| Value::Array(list.to_vec()).to_string();
         SonarSnapshot::parse(&text(&self.devices), &text(&self.routes), &self.volumes.to_string())
@@ -86,120 +22,6 @@ impl Engine {
 
     fn listed(&self) -> Vec<SonarApp> {
         self.snapshot().unwrap().apps(&parse_sessions(&self.apps.to_string()).unwrap())
-    }
-
-    pub(crate) fn set_active(&mut self, id: &str, active: bool) {
-        for device in self.devices.iter_mut().filter(|device| device["id"] == id) {
-            device["state"] = if active { "active" } else { "notPresent" }.into();
-        }
-    }
-
-    /// As if someone turned Sonar off in SteelSeries GG.
-    fn turn_off(&mut self) {
-        for index in 0..5 {
-            self.set_active(&format!("virtual-{index}"), false);
-        }
-    }
-
-    /// As if someone chose it in SteelSeries GG.
-    pub(crate) fn play_on(&mut self, bus: Option<&str>, id: &str) {
-        for route in &mut self.routes {
-            if bus.map_or(route["id"] != "mic", |bus| route["id"] == bus) {
-                route["deviceId"] = id.into();
-            }
-        }
-    }
-
-    pub(crate) fn output(&self, bus: usize) -> &str {
-        self.routes[bus]["deviceId"].as_str().unwrap()
-    }
-
-    fn put(&mut self, path: &str) {
-        self.changes.push(path.to_owned());
-        if self.ignores {
-            return;
-        }
-        let path = path.replace("%7B", "{").replace("%7D", "}");
-        if let Some(balance) = path.strip_prefix("v1/ChatMix?balance=") {
-            self.chat_mix["balance"] = balance.parse::<f64>().unwrap().into();
-            return;
-        }
-        match path.split('/').collect::<Vec<_>>()[..] {
-            ["VolumeSettings", "classic", role, what, value] => {
-                let level = if role == "Master" { &mut self.volumes["masters"] } else { &mut self.volumes["devices"][role] };
-                let value: Value = serde_json::from_str(value).unwrap();
-                level["classic"][if what == "Volume" { "volume" } else { "muted" }] = value;
-            }
-            ["ClassicRedirections", "render", "deviceId", id] => self.play_on(None, id),
-            ["ClassicRedirections", bus, "deviceId", id] => self.play_on(Some(bus), id),
-            ["AudioDeviceRouting", _, id, _] if !self.apps_stay => self.apps[0]["deviceId"] = id.into(),
-            ["AudioDeviceRouting", ..] => {}
-            _ => panic!("unknown request {path}"),
-        }
-    }
-
-    fn get(&mut self, path: &str) -> String {
-        self.asked.push(path.to_owned());
-        match path {
-            "AudioDevices" => Value::Array(self.devices.clone()).to_string(),
-            "ClassicRedirections" => Value::Array(self.routes.clone()).to_string(),
-            "VolumeSettings/classic" => self.volumes.to_string(),
-            "AudioDeviceRouting" => self.apps.to_string(),
-            "FallbackSettings/isEnabled" => self.fallback.to_string(),
-            "v1/ChatMix" => self.chat_mix.to_string(),
-            // The device the last change asked for.
-            _ if path.starts_with("AudioDeviceRouting/") => {
-                let last = self.changes.last().map_or("", |change| change.split('/').nth(2).unwrap());
-                if self.ignores { String::new() } else { last.to_owned() }
-            }
-            _ => panic!("unknown request {path}"),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct Pc(pub(crate) Arc<Mutex<Engine>>);
-
-impl SonarPc for Pc {
-    fn is_installed(&self) -> bool {
-        lock(&self.0).installed
-    }
-
-    fn candidates(&mut self, _: &Arc<AtomicBool>) -> Result<Vec<Box<dyn SonarApi>>> {
-        // The first service belongs to Sonar too, but isn't the one with the channels.
-        struct Other;
-        impl SonarApi for Other {
-            fn get(&mut self, _: &str) -> Result<String> {
-                Ok("{}".to_owned())
-            }
-            fn put(&mut self, path: &str) -> Result<()> {
-                panic!("{path} went to the wrong service")
-            }
-        }
-        if !lock(&self.0).running {
-            return Ok(Vec::new());
-        }
-        Ok(vec![Box::new(Other), Box::new(self.clone())])
-    }
-}
-
-impl SonarApi for Pc {
-    fn get(&mut self, path: &str) -> Result<String> {
-        let mut engine = lock(&self.0);
-        match engine.apps_fail {
-            _ if !engine.running => Err(Error::new("Sonar didn't answer.")),
-            Some(why) if path == "AudioDeviceRouting" => Err(Error::new(why)),
-            _ => Ok(engine.get(path)),
-        }
-    }
-
-    fn put(&mut self, path: &str) -> Result<()> {
-        let mut engine = lock(&self.0);
-        if !engine.running {
-            return Err(Error::new("Sonar didn't answer."));
-        }
-        engine.put(path);
-        Ok(())
     }
 }
 
@@ -220,7 +42,7 @@ impl Bench {
         let folder = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&folder).unwrap();
         files(&folder);
-        let mut made = Engine::new();
+        let mut made = Engine::default();
         engine(&mut made);
         let engine = Arc::new(Mutex::new(made));
         let service = SonarService::with_backend(Box::new(Pc(engine.clone())), &folder, Arc::new(|| {}));
@@ -271,7 +93,7 @@ impl Drop for Bench {
 
 #[test]
 fn a_running_sonar_has_six_channels_with_their_own_roles() {
-    let now = Engine::new().snapshot().unwrap();
+    let now = Engine::default().snapshot().unwrap();
     assert!(now.is_ready());
     assert_eq!(now.channels.iter().map(|channel| channel.id).collect::<Vec<_>>(), ChannelId::ALL);
     assert_eq!(now.channel(ChannelId::Mic).unwrap().virtual_device_id.as_deref(), Some("virtual-4"), "not the playback one");
@@ -289,12 +111,12 @@ fn a_running_sonar_has_six_channels_with_their_own_roles() {
 
 #[test]
 fn sonar_counts_as_off_when_its_devices_or_channels_stop() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     engine.turn_off();
     let now = engine.snapshot().unwrap();
     assert!(!now.is_ready() && !now.in_use(ChannelId::Master));
     assert!(ChannelId::ALL.into_iter().all(|id| !now.channel_ready(id) && !now.can_choose_device(id)));
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     for route in &mut engine.routes {
         route["isRunning"] = false.into();
     }
@@ -311,7 +133,7 @@ fn single_channels_can_be_turned_off_without_sonar_being_off() {
         engine.devices.retain(|device| device["id"] != "virtual-2" && device["id"] != "virtual-3");
         engine.play_on(Some("aux"), "{gone}");
     };
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     off(&mut engine);
     let now = engine.snapshot().unwrap();
     assert!(now.is_ready() && now.channel_ready(ChannelId::Master) && now.in_use(ChannelId::Mic));
@@ -336,10 +158,10 @@ fn single_channels_can_be_turned_off_without_sonar_being_off() {
 
 #[test]
 fn incomplete_or_impossible_answers_are_refused() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     engine.routes.clear();
     assert_eq!(engine.snapshot().unwrap_err().message(), "Sonar omitted the game redirection.");
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     engine.volumes["devices"]["aux"]["classic"]["volume"] = 1.1.into();
     assert_eq!(engine.snapshot().unwrap_err().message(), "Sonar returned an invalid volume.");
     assert!(SonarSnapshot::parse("{}", "[]", "{}").is_err());
@@ -369,7 +191,7 @@ fn chat_mix_says_what_it_does_or_why_it_cannot() {
 
 #[test]
 fn choices_are_real_devices_with_short_names() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     engine.devices.push(device("{second}", "Headphones (Studio 5)", "render", "none", false));
     engine.set_active("{speakers}", false);
     let now = engine.snapshot().unwrap();
@@ -386,7 +208,7 @@ fn choices_are_real_devices_with_short_names() {
 
 #[test]
 fn apps_are_grouped_and_say_where_they_play() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     let apps = engine.listed();
     assert_eq!(apps.iter().map(|app| app.name.as_str()).collect::<Vec<_>>(), ["Example", "other.exe"], "no system sounds");
     assert_eq!((apps[0].channel, apps[0].status), (Some(ChannelId::Game), "Active session on this channel"));
@@ -625,7 +447,7 @@ fn an_unconfirmed_automatic_switch_stops_itself() {
 
 #[test]
 fn a_choice_made_elsewhere_wins_over_the_list() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     let mut settings = AutomaticOutput::default();
     settings.enabled = true;
     settings.priority = vec!["{phones}".to_owned(), "{speakers}".to_owned()];
@@ -650,7 +472,7 @@ fn a_choice_made_elsewhere_wins_over_the_list() {
 
 #[test]
 fn split_channels_pause_the_list_until_they_are_together_again() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::default();
     let mut settings = AutomaticOutput::default();
     settings.enabled = true;
     settings.priority = vec!["{speakers}".to_owned()];

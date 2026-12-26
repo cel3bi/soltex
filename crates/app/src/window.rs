@@ -127,7 +127,7 @@ impl eframe::App for Window {
                     self.shell.go(ctx, page, anchor.as_deref());
                 }
                 Event::Quit(answer) => {
-                    let goes = self.app.may_quit();
+                    let goes = self.app.may_quit(answer.is_some());
                     if let Some(answer) = answer {
                         let _ = answer.send(goes);
                     }
@@ -142,6 +142,7 @@ impl eframe::App for Window {
         let look = system::look(&self.app.settings);
         if look != self.look {
             self.look = look;
+            self.app.follow_look();
             soltex_ui::apply(ctx, look);
             system::paint_title_bar(self.handle, &Palette::from_ctx(ctx));
         }

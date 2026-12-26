@@ -3064,6 +3064,8 @@ dependencies = [
  "soltex-audio",
  "soltex-cooling",
  "soltex-customize",
+ "soltex-desktop",
+ "soltex-engine",
  "soltex-system",
  "soltex-taskbar",
  "soltex-tools",

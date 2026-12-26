@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+/// Starts this program as the audio engine. Its other arguments are the engine's own.
+pub const AUDIO_HOST: &str = "--audio-host";
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
     /// A separate data folder, for testing and portable use.

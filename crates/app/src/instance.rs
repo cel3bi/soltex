@@ -89,7 +89,9 @@ pub fn name(profile: Option<&Path>) -> windows::core::Result<String> {
     Ok(format!("Soltex.Suite.{}.{suffix}", sid()?))
 }
 
-struct Mutex(OwnedHandle);
+struct Mutex {
+    _handle: OwnedHandle,
+}
 
 impl Mutex {
     /// The mutex, when no other copy holds it.
@@ -103,7 +105,7 @@ impl Mutex {
                 Err(error) => return Err(error),
             };
             let existed = GetLastError() == ERROR_ALREADY_EXISTS;
-            let mutex = Self(owned(handle));
+            let mutex = Self { _handle: owned(handle) };
             // Abandoned: its owner ended without releasing it, so it is ours now.
             let ours = !existed || matches!(WaitForSingleObject(handle, 0), WAIT_OBJECT_0 | WAIT_ABANDONED);
             Ok(ours.then_some(mutex))

@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# An engine without sound for the app's tests.
+testing = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

@@ -8,10 +8,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use egui::{Response, Ui};
-use soltex_customize::{self as customize, Panel, Section, Setting, SettingState, TakesEffect, UndoOutcome};
+use soltex_customize::{self as customize, Panel, Setting, SettingState, TakesEffect, UndoOutcome};
 use soltex_ui::{Palette, Row, Tone, icon, icon_button, link, page, section, segmented, select, switch};
 
 use super::Page;
+use super::desktop::{self, DesktopPanel};
 use super::explorer::ExplorerReminder;
 use super::extras::{self, Extras};
 use super::taskbar::{self, TaskbarPanel};
@@ -57,6 +58,7 @@ pub struct WindowsPage {
     keyboard_to: Option<&'static str>,
     taskbar: TaskbarPanel,
     extras: Extras,
+    desktop: DesktopPanel,
     /// Automatic dark mode sets two of the rows.
     scheduled: bool,
 }
@@ -201,7 +203,10 @@ impl WindowsPage {
             Panel::StartFolders => self.extras.start_folders(ui, app),
             Panel::DarkModeSchedule => Extras::dark_mode(ui, app),
             Panel::PointerScheme => self.extras.pointer(ui, app),
-            _ => {}
+            Panel::DesktopGroups => self.desktop.groups(ui, app),
+            Panel::DesktopWidgets => DesktopPanel::widgets(ui, app),
+            Panel::DesktopLayout => self.desktop.layout(ui, app),
+            Panel::LiveWallpaper => self.desktop.wallpaper(ui, app),
         }
     }
 }
@@ -265,12 +270,6 @@ fn choices(ui: &mut Ui, setting: &Setting, choice: &mut Option<usize>) -> Respon
     }
 }
 
-/// A section is left out while nothing in it can be shown.
-fn has_content(section: &Section) -> bool {
-    let desktop = matches!(section.panel, Some(Panel::DesktopGroups | Panel::DesktopWidgets | Panel::DesktopLayout | Panel::LiveWallpaper));
-    !section.settings.is_empty() || (section.panel.is_some() && !desktop)
-}
-
 impl Page for WindowsPage {
     fn handles(&self, page: Destination) -> bool {
         page_of(page).is_some()
@@ -285,11 +284,13 @@ impl Page for WindowsPage {
             self.keyboard_to = None;
             self.refresh(app, windows);
             self.extras.refresh(app, destination);
+            self.desktop.refresh();
             self.taskbar.read_auto_hide(app);
         } else if (focused && !self.focused) || self.seen != app.changed_elsewhere() {
             // Another app or Windows Settings may have changed something.
             self.refresh(app, windows);
             self.extras.refresh(app, destination);
+            self.desktop.refresh();
             self.taskbar.read_auto_hide(app);
         }
         (self.focused, self.seen) = (focused, app.changed_elsewhere());
@@ -306,7 +307,7 @@ impl Page for WindowsPage {
         };
         page(ui, windows.title(), false, actions, |ui| {
             self.explorer.ui(ui, app);
-            for part in windows.sections().iter().filter(|part| has_content(part)) {
+            for part in windows.sections() {
                 section(ui, part.heading, part.credit.unwrap_or_default());
                 if let Some(panel) = part.panel {
                     self.panel(ui, app, panel);
@@ -321,6 +322,7 @@ impl Page for WindowsPage {
     fn entries(&self) -> Vec<Entry> {
         let mut entries = taskbar::entries();
         entries.extend(extras::entries());
+        entries.extend(desktop::entries());
         for destination in PAGES {
             let Some(page) = page_of(destination) else { continue };
             for section in page.sections() {

@@ -134,6 +134,13 @@ impl Shell {
             }
         });
 
+        if self.app.asks_to_quit() {
+            let text = "Soltex's channels and your microphone stop when it quits. Closing the window keeps them running.\n\n\
+                        You can turn this question off in Settings.";
+            if let Some(quit) = soltex_ui::confirm(&ctx, "Quit while audio is running?", text, "Quit", true) {
+                self.app.answer_quit(quit);
+            }
+        }
         if let Some(entry) = self.search.show(&ctx, &self.entries, |page| self::find(page).glyph) {
             self.go(&ctx, entry.page, entry.anchor.as_deref());
         }

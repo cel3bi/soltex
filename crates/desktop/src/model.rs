@@ -77,8 +77,9 @@ impl DesktopGroup {
     pub fn detail(&self) -> String {
         match (&self.folder, self.items.len()) {
             (Some(folder), _) => folder.clone(),
+            (None, 0) => "Empty. Drop files, folders or shortcuts on it.".to_owned(),
             (None, 1) => "1 item".to_owned(),
-            (None, count) => format!("{count} items, drop more on the group"),
+            (None, count) => format!("{count} items"),
         }
     }
 }
@@ -520,7 +521,7 @@ pub(crate) mod tests {
     #[test]
     fn the_page_says_what_a_group_holds() {
         let with = |count: usize| DesktopGroup { items: vec![String::new(); count], ..group("a") }.detail();
-        assert_eq!((with(1).as_str(), with(3).as_str()), ("1 item", "3 items, drop more on the group"));
+        assert_eq!((with(1).as_str(), with(3).as_str()), ("1 item", "3 items"));
         assert_eq!(DesktopGroup { folder: Some("C:\\F".into()), ..group("a") }.detail(), "C:\\F");
     }
 }

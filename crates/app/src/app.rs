@@ -2,22 +2,32 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
 
 use soltex_audio::Audio;
+use soltex_audio::devices::Direction;
 use soltex_cooling::{CoolingParts, CoolingService, CoolingSettings, CoolingSnapshot, HelperSetup, WindowsHelperSetup};
 use soltex_customize::{ChangeEngine, DriftMemory, DriftWatcher, PolicyFinding, RestartReminder, SystemChanges, windows_description};
+use soltex_desktop::{
+    DesktopCallbacks, DesktopLook, DesktopMode, DesktopService, DesktopSettings, DesktopStatus, DesktopWidgetKind,
+    Readings as DesktopReadings,
+};
+pub use soltex_engine::host::AudioService as Channels;
+use soltex_engine::host::{AudioProfile, HostProgram, PROFILE_FILE, load_profile};
 use soltex_system::{Detail, Monitor, PcFacts, ProtectionSnapshot, Readings, Security, Severity, Watch};
 use soltex_taskbar::{TaskbarService, TaskbarSettings, TaskbarStatus};
 use soltex_tools::{DarkModeSchedule, DarkModeSettings, ToolsCallbacks, ToolsService, ToolsSettings, ToolsSnapshot, WindowsTheme};
-use soltex_ui::Tone;
+use soltex_ui::{Mode, Tone};
 
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
+use crate::args;
 use crate::hub::{Event, Hub, lock};
 use crate::pages::Administrator;
-use crate::settings::{ACCENT, COOLING, DARK_MODE_SCHEDULE, Destination, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
+use crate::settings::{ACCENT, CONFIRM_QUIT, COOLING, DARK_MODE_SCHEDULE, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
+use crate::shortcuts::Favorites;
 
 const MAXIMUM_EVENTS: usize = 200;
 /// What version 1.0 called its one taskbar look.
@@ -67,6 +77,17 @@ pub struct App {
     /// Whether a change waits for File Explorer to restart, on any page.
     pub explorer: Arc<RestartReminder>,
     audio: Mutex<Option<Arc<Audio>>>,
+    /// Soltex's own channels and microphone, which run in a process of their own.
+    channels: Mutex<Option<Arc<Channels>>>,
+    desktop: Mutex<Option<Arc<DesktopService>>>,
+    /// Readings for the widgets, while one shows them.
+    desktop_readings: Mutex<Option<Watch>>,
+    /// Ctrl + Alt + 1 and 2 for Sonar's favorite outputs.
+    shortcuts: Mutex<Option<Favorites>>,
+    /// The question before quitting is open.
+    asks_to_quit: AtomicBool,
+    /// The person answered it.
+    quits_for_sure: AtomicBool,
     monitor: Mutex<Option<Monitor>>,
     security: Mutex<Option<Arc<Security>>>,
     cooling: Mutex<Option<Arc<CoolingService>>>,
@@ -134,6 +155,12 @@ impl App {
             drift: Mutex::default(),
             explorer: Arc::default(),
             audio: Mutex::default(),
+            channels: Mutex::default(),
+            desktop: Mutex::default(),
+            desktop_readings: Mutex::default(),
+            shortcuts: Mutex::default(),
+            asks_to_quit: AtomicBool::new(false),
+            quits_for_sure: AtomicBool::new(false),
             monitor: Mutex::default(),
             security: Mutex::default(),
             cooling: Mutex::default(),
@@ -171,7 +198,16 @@ impl App {
         }
         let hub = Arc::clone(&self.hub);
         self.use_audio(Audio::new(&self.data.join("Audio"), Arc::new(move || hub.send(Event::Refresh))));
+        if self.audio().is_some_and(|audio| audio.sonar().snapshot().preferences.shortcuts) {
+            self.use_shortcuts(true);
+        }
+        // Costs a thread; the process with the sound starts with the first use.
+        if let Ok(path) = std::env::current_exe() {
+            let program = HostProgram { path, arguments: vec![args::AUDIO_HOST.to_owned()] };
+            self.use_channels(Channels::new(self.data.join("Audio").join("Independent"), program, self.refresher()));
+        }
         *lock(&self.monitor) = Some(Monitor::new(self.refresher()));
+        self.start_desktop();
         let app = Arc::downgrade(self);
         let report = move |notice: soltex_system::Notice| {
             let Some(app) = app.upgrade() else { return };
@@ -264,6 +300,8 @@ impl App {
         if let Some(taskbar) = lock(&self.taskbar).as_ref() {
             taskbar.apply(self.taskbar());
         }
+        self.show_desktop();
+        self.follow_look();
         self.hub.send(Event::SystemLook);
     }
 
@@ -398,6 +436,93 @@ impl App {
         }
     }
 
+    pub fn desktop(&self) -> DesktopSettings {
+        self.settings.part()
+    }
+
+    /// Saves and shows groups, widgets and the video wallpaper.
+    pub fn set_desktop(&self, settings: DesktopSettings) {
+        if let Err(error) = self.settings.set_part(&settings, &[]) {
+            self.show(Tone::Warn, "Desktop", format!("Your choice could not be saved: {error}"));
+        }
+        self.show_desktop();
+    }
+
+    /// The desktop as the settings have it, after an edit there could not be saved too.
+    fn show_desktop(&self) {
+        let settings = self.desktop();
+        let measured = [DesktopWidgetKind::System, DesktopWidgetKind::Network].into_iter().any(|kind| settings.widgets.shows(kind));
+        let watch = if measured { self.watch(Detail::Totals) } else { None };
+        *lock(&self.desktop_readings) = watch;
+        let service = lock(&self.desktop).clone();
+        if let Some(service) = service {
+            service.apply(settings);
+        }
+    }
+
+    pub fn desktop_status(&self) -> DesktopStatus {
+        let service = lock(&self.desktop).clone();
+        service.map_or_else(DesktopStatus::default, |service| service.snapshot())
+    }
+
+    pub fn retry_desktop(&self) {
+        let service = lock(&self.desktop).clone();
+        if let Some(service) = service {
+            service.try_again();
+        }
+    }
+
+    fn start_desktop(self: &Arc<Self>) {
+        let app = Arc::downgrade(self);
+        let edited = move |settings: DesktopSettings| {
+            let Some(app) = app.upgrade() else { return };
+            if let Err(error) = app.settings.set_part(&settings, &[]) {
+                app.tell_problem("Desktop", &format!("What you changed on the desktop could not be saved: {error}"));
+                app.show_desktop();
+            }
+            app.hub.send(Event::Refresh);
+        };
+        let app = Arc::downgrade(self);
+        let readings = move || {
+            let Some(readings) = app.upgrade().map(|app| app.readings()) else { return DesktopReadings::default() };
+            let network = readings.network.as_ref();
+            DesktopReadings {
+                cpu_percent: readings.cpu,
+                memory_percent: readings
+                    .memory
+                    .filter(|memory| memory.total > 0)
+                    .map(|memory| memory.used as f64 * 100.0 / memory.total as f64),
+                received_per_second: network.map(|network| network.download as f64),
+                sent_per_second: network.map(|network| network.upload as f64),
+            }
+        };
+        let callbacks = DesktopCallbacks { changed: self.refresher(), edited: Arc::new(edited), readings: Arc::new(readings) };
+        let service = DesktopService::start(self.desktop(), self.desktop_look(), callbacks);
+        *lock(&self.desktop) = Some(Arc::new(service));
+        self.show_desktop();
+    }
+
+    fn desktop_look(&self) -> DesktopLook {
+        let look = crate::system::look(&self.settings);
+        let (mode, color) = match look.mode {
+            Mode::Light => (DesktopMode::Light, look.accent.on_light()),
+            Mode::Dark => (DesktopMode::Dark, look.accent.on_dark()),
+            Mode::HighContrast => (DesktopMode::HighContrast, look.accent.on_dark()),
+        };
+        DesktopLook { mode, accent: u32::from_be_bytes([0, color.r(), color.g(), color.b()]), ..DesktopLook::default() }
+    }
+
+    /// Windows or the person changed colours. What Soltex draws outside its window follows.
+    pub fn follow_look(&self) {
+        let service = lock(&self.desktop).clone();
+        if let Some(service) = service {
+            service.set_look(self.desktop_look());
+        }
+        if let Some(tools) = self.tools() {
+            tools.set_accent(self.accent());
+        }
+    }
+
     /// Why Windows couldn't be switched.
     pub fn dark_mode_problem(&self) -> Option<String> {
         lock(&self.dark_mode).as_ref().and_then(|schedule| schedule.snapshot().problem)
@@ -412,9 +537,7 @@ impl App {
     /// "#RRGGBB", or the name of a preset.
     pub fn set_accent(&self, accent: String) {
         self.set(&ACCENT, accent);
-        if let Some(tools) = self.tools() {
-            tools.set_accent(self.accent());
-        }
+        self.follow_look();
     }
 
     pub fn use_notifications(&self, speaker: impl Fn(&str, &str) + Send + Sync + 'static) {
@@ -424,14 +547,23 @@ impl App {
     /// Says something about what was just done outside the window: in the window when that is in front, and as a Windows
     /// notification when it isn't.
     pub fn tell(&self, area: &str, text: &str) {
+        self.tell_as(Tone::Good, area, text);
+    }
+
+    /// As [`Self::tell`], for something that did not work.
+    pub fn tell_problem(&self, area: &str, text: &str) {
+        self.tell_as(Tone::Warn, area, text);
+    }
+
+    fn tell_as(&self, tone: Tone, area: &str, text: &str) {
         let window = self.window.load(Ordering::Relaxed);
         let in_front = window != 0 && unsafe { GetForegroundWindow() }.0 as isize == window;
         match self.notifications.get().filter(|_| !in_front) {
             Some(speaker) => {
-                self.log(Tone::Info, area, text);
+                self.log(if tone == Tone::Good { Tone::Info } else { tone }, area, text);
                 speaker("Soltex", text);
             }
-            None => self.show(Tone::Good, area, text),
+            None => self.show(tone, area, text),
         }
     }
 
@@ -531,9 +663,101 @@ impl App {
         }
     }
 
-    /// Whether quitting may go ahead now.
-    pub fn may_quit(&self) -> bool {
-        true
+    pub fn use_channels(&self, channels: Channels) {
+        *lock(&self.channels) = Some(Arc::new(channels));
+    }
+
+    /// Soltex's own channels and microphone.
+    pub fn channels(&self) -> Option<Arc<Channels>> {
+        lock(&self.channels).clone()
+    }
+
+    /// Sound goes through Soltex now, and stops when it quits.
+    pub fn audio_runs(&self) -> bool {
+        self.channels().is_some_and(|channels| channels.view().host.as_ref().is_some_and(|host| host.start_requested || host.running))
+    }
+
+    /// The settings of Soltex's own channels, once the engine answered or somebody set them up before.
+    pub fn audio_profile(&self) -> Option<AudioProfile> {
+        let view = self.channels()?.view();
+        if view.host.is_some() {
+            return Some(view.profile.clone());
+        }
+        load_profile(&self.data.join("Audio").join("Independent").join(PROFILE_FILE)).ok().flatten()
+    }
+
+    /// Turns the shortcuts for Sonar's favorite outputs on or off.
+    pub fn use_shortcuts(self: &Arc<Self>, on: bool) {
+        // Tests must not take keys away from this PC.
+        if cfg!(test) || on == lock(&self.shortcuts).is_some() {
+            return;
+        }
+        if !on {
+            *lock(&self.shortcuts) = None;
+            return;
+        }
+        let app = Arc::downgrade(self);
+        let press = move |index| {
+            let Some(app) = app.upgrade() else { return };
+            app.background("favorite output", move |app| {
+                if let Some(Err(error)) = app.audio().map(|audio| audio.sonar().use_favorite(index).wait()) {
+                    app.tell_problem("Audio", &error.to_string());
+                }
+            });
+        };
+        let Some((favorites, taken)) = Favorites::start(press) else { return };
+        *lock(&self.shortcuts) = Some(favorites);
+        if let Some(index) = taken.first() {
+            let text = format!("Another program already uses Ctrl + Alt + {}, so it won't switch the output.", index + 1);
+            self.show(Tone::Warn, "Audio", text);
+        }
+    }
+
+    /// Turns the channels on when at least one was set up.
+    pub fn start_channels(&self) {
+        let used = self.audio_profile().is_some_and(|profile| profile.channels.iter().any(|channel| channel.enabled));
+        if let Some(channels) = self.channels().filter(|_| used) {
+            channels.start();
+        }
+    }
+
+    /// Sends Windows' sound, and Soltex's channels with it, to another output.
+    pub fn play_through(self: &Arc<Self>, id: &str) {
+        let Some(audio) = self.audio() else { return };
+        let id = id.to_owned();
+        self.background("audio output", move |app| match audio.choose(Direction::Output, &id).wait() {
+            Ok(chosen) => app.follow_output(&chosen.id),
+            Err(error) => app.tell_problem("Audio", &error.to_string()),
+        });
+    }
+
+    /// Soltex's channels go where the person just sent Windows' sound.
+    pub fn follow_output(&self, id: &str) {
+        if let Some(channels) = self.channels()
+            && let Err(error) = channels.follow_output(id)
+        {
+            self.show(Tone::Warn, "Audio", error.to_string());
+        }
+    }
+
+    /// Whether quitting may go ahead now. If not, the window has a question to show. `told` is for setup, which said
+    /// already that it closes the app.
+    pub fn may_quit(&self, told: bool) -> bool {
+        let goes = told || self.quits_for_sure.load(Ordering::Relaxed) || !self.audio_runs() || !self.settings.get(&CONFIRM_QUIT);
+        self.asks_to_quit.store(!goes, Ordering::Relaxed);
+        goes
+    }
+
+    pub fn asks_to_quit(&self) -> bool {
+        self.asks_to_quit.load(Ordering::Relaxed)
+    }
+
+    pub fn answer_quit(&self, quit: bool) {
+        self.asks_to_quit.store(false, Ordering::Relaxed);
+        if quit {
+            self.quits_for_sure.store(true, Ordering::Relaxed);
+            self.hub.send(Event::Quit(None));
+        }
     }
 
     /// Ends what runs in the background.
@@ -543,6 +767,22 @@ impl App {
         drop(watcher);
         let taskbar = lock(&self.taskbar).take();
         drop(taskbar);
+        *lock(&self.shortcuts) = None;
+        // Taken first: what the service still has to say needs the lock.
+        let desktop = lock(&self.desktop).take();
+        drop(desktop);
+        *lock(&self.desktop_readings) = None;
+        // The engine fades out. One that hangs is not waited for: it ends by itself once this process is gone.
+        if let Some(channels) = lock(&self.channels).take() {
+            let (done, ended) = std::sync::mpsc::channel();
+            let end = move || {
+                drop(channels);
+                let _ = done.send(());
+            };
+            if std::thread::Builder::new().name("audio end".into()).spawn(end).is_ok() {
+                let _ = ended.recv_timeout(Duration::from_secs(8));
+            }
+        }
         let audio = lock(&self.audio).take();
         drop(audio);
         let schedule = lock(&self.dark_mode).take();
@@ -601,9 +841,5 @@ impl App {
 
     pub fn events(&self) -> Vec<Notice> {
         lock(&self.events).iter().cloned().collect()
-    }
-
-    pub fn go(&self, page: Destination, anchor: Option<&str>) {
-        self.hub.send(Event::Go(page, anchor.map(str::to_owned)));
     }
 }

@@ -14,10 +14,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-    GetMessageW, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY,
-    WM_ENDSESSION, WM_NULL, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+    GetMessageW, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION,
+    WM_NULL, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -33,13 +33,7 @@ const KEY_SELECT: u32 = 0x401;
 /// One line of the menu.
 pub enum Item {
     Separator,
-    /// Words only.
-    Note(String),
-    Action {
-        text: String,
-        checked: bool,
-        run: Box<dyn Fn() + Send>,
-    },
+    Action { text: String, checked: bool, run: Box<dyn Fn() + Send> },
     Menu(String, Vec<Item>),
 }
 
@@ -272,7 +266,6 @@ unsafe fn fill<'a>(items: &'a [Item], actions: &mut Vec<&'a (dyn Fn() + Send)>) 
         for item in items {
             match item {
                 Item::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, None)?,
-                Item::Note(text) => AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(wide(text).as_ptr()))?,
                 Item::Action { text, checked, run } => {
                     actions.push(run.as_ref());
                     let flags = if *checked { MF_STRING | MF_CHECKED } else { MF_STRING };
@@ -298,7 +291,6 @@ mod tests {
         static LAST: AtomicU32 = AtomicU32::new(0);
         let set = |value| move || LAST.store(value, Ordering::Relaxed);
         let items = [
-            Item::Note("n".into()),
             Item::action("a", set(1)),
             Item::Menu("m".into(), vec![Item::action("b", set(2))]),
             Item::Separator,
