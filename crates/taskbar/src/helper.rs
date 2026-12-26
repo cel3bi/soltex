@@ -117,6 +117,8 @@ pub struct Confirmed {
     pub look: Option<String>,
     /// A problem with the taskbar details.
     pub details: Option<String>,
+    /// There was no report in time. It may still come: Explorer can be held up.
+    pub late: bool,
 }
 
 /// One helper DLL and the settings it reads.
@@ -307,7 +309,7 @@ impl Helper {
     /// gives each taskbar thread up to 5 s for that.
     pub fn confirm(&self, shows_something: bool, pause: Pause) -> Result<Confirmed, Failed> {
         let Some(status) = self.wait_for_report(false, pause)? else {
-            return Ok(Confirmed { look: Some("The taskbar helper did not answer.".into()), details: None });
+            return Ok(Confirmed { look: Some("The taskbar helper did not answer.".into()), details: None, late: true });
         };
         let look = if status.result < 0 {
             Some(format!("The taskbar could not be changed (0x{:08X}).", status.result))
@@ -316,7 +318,12 @@ impl Helper {
         };
         let details = (status.style_result < 0)
             .then(|| format!("Some taskbar options could not be applied on this version of Windows (0x{:08X}).", status.style_result));
-        Ok(Confirmed { look, details })
+        Ok(Confirmed { look, details, late: false })
+    }
+
+    /// Whether the report on the last change is there by now.
+    pub fn answered(&self) -> bool {
+        self.status().is_some_and(|status| status.request == Some(self.request))
     }
 
     /// `unnumbered` accepts a report without a change's number: the first helper had none.

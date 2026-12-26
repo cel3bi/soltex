@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Taskbar page no longer keeps saying that the taskbar helper did not answer once it has. That happened on a PC under very heavy load.
+
 ## 2.0.0
 
 Soltex is rebuilt from the ground up in Rust, and Vigil is part of it.

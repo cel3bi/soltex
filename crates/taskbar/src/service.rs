@@ -20,6 +20,8 @@ use crate::states::{self, DesktopSnapshot, Drawn, EventKinds, Looks};
 /// Window events come in bursts (a drag moves a window many times a second): the states are worked out at most this
 /// often.
 const SETTLE: Duration = Duration::from_millis(100);
+/// How often to look for a report that was late.
+const LATE: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 5000 });
 
 /// What the Taskbar page needs to know, besides the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,6 +82,7 @@ pub(crate) trait World: Send {
     fn signal(&self, process: u32);
     fn load(&self, process: u32, thread: u32, pause: Pause) -> Result<(), Failed>;
     fn confirm(&self, shows_something: bool, pause: Pause) -> Result<Confirmed, Failed>;
+    fn answered(&self) -> bool;
     fn status(&self) -> Option<HelperStatus>;
 }
 
@@ -117,6 +120,9 @@ impl World for Explorer {
     fn confirm(&self, shows_something: bool, pause: Pause) -> Result<Confirmed, Failed> {
         self.0.confirm(shows_something, pause)
     }
+    fn answered(&self) -> bool {
+        self.0.answered()
+    }
     fn status(&self) -> Option<HelperStatus> {
         self.0.status()
     }
@@ -142,13 +148,15 @@ struct Painter<W> {
     accent: Option<u32>,
     /// The Explorer whose other helper builds were already set back.
     retired: u32,
+    /// The helper's last report was late.
+    late: bool,
     problem: Option<String>,
     details_problem: Option<String>,
 }
 
 impl<W: World> Painter<W> {
     fn new(world: W) -> Self {
-        Self { world, last: None, apart: None, accent: None, retired: 0, problem: None, details_problem: None }
+        Self { world, last: None, apart: None, accent: None, retired: 0, late: false, problem: None, details_problem: None }
     }
 
     /// Windows' accent colour, read again only after it may have changed.
@@ -174,7 +182,7 @@ impl<W: World> Painter<W> {
             Ok(changed) => changed,
             Err(Failed::Stopped) => false,
             Err(Failed::Problem(problem)) => {
-                (self.problem, self.details_problem) = (Some(problem), None);
+                (self.problem, self.details_problem, self.late) = (Some(problem), None, false);
                 true
             }
         }
@@ -253,6 +261,7 @@ impl<W: World> Painter<W> {
         }
         if confirm || found.look.is_some() {
             self.details_problem = found.details;
+            self.late = found.late;
         }
         if confirm || found.look.is_some() || just_loaded {
             self.problem = found.look;
@@ -452,6 +461,9 @@ fn run<W: World>(shared: &Arc<Shared>, usable: bool, world: impl FnOnce() -> W, 
 
     loop {
         let (settings, apply, colors) = {
+            // A report that comes after all makes a new pass, which takes the problem off the page.
+            let late = painter.as_ref().filter(|painter| painter.late);
+            let (mut look, mut answered) = (Instant::now() + LATE, false);
             let mut mail = lock(&shared.mail);
             loop {
                 if mail.quit {
@@ -463,16 +475,24 @@ fn run<W: World>(shared: &Arc<Shared>, usable: bool, world: impl FnOnce() -> W, 
                     return;
                 }
                 let due = mail.states_since.map(|since| (since + SETTLE).saturating_duration_since(Instant::now()));
-                if first || mail.apply || mail.colors || due == Some(Duration::ZERO) {
+                if let Some(painter) = late
+                    && Instant::now() >= look
+                {
+                    answered = painter.world.answered();
+                    look = Instant::now() + LATE;
+                }
+                if first || answered || mail.apply || mail.colors || due == Some(Duration::ZERO) {
                     break;
                 }
-                mail = match due {
+                let until_look = late.map(|_| look.saturating_duration_since(Instant::now()));
+                mail = match due.into_iter().chain(until_look).min() {
                     Some(left) => shared.wake.wait_timeout(mail, left).unwrap_or_else(PoisonError::into_inner).0,
                     None => shared.wake.wait(mail).unwrap_or_else(PoisonError::into_inner),
                 };
             }
             mail.states_since = None;
-            (mail.settings.clone(), std::mem::take(&mut mail.apply) || std::mem::take(&mut first), std::mem::take(&mut mail.colors))
+            let apply = std::mem::take(&mut mail.apply) | std::mem::take(&mut first) | answered;
+            (mail.settings.clone(), apply, std::mem::take(&mut mail.colors))
         };
         if colors {
             let accent = probe::accent_color();
@@ -577,6 +597,9 @@ mod tests {
         }
         fn confirm(&self, _: bool, _: Pause) -> Result<Confirmed, Failed> {
             Ok(lock(&self.0).confirmed.clone())
+        }
+        fn answered(&self) -> bool {
+            !lock(&self.0).confirmed.late
         }
         fn status(&self) -> Option<HelperStatus> {
             Some(lock(&self.0).status)
@@ -712,7 +735,7 @@ mod tests {
         assert_eq!(painter.problem, None);
 
         let details = settings().with_tweak(catalog::tweak("iconsize").unwrap(), 1);
-        lock(&shell.0).confirmed = Confirmed { look: None, details: Some("Not all.".into()) };
+        lock(&shell.0).confirmed = Confirmed { details: Some("Not all.".into()), ..Default::default() };
         painter.apply(&details, true, GO);
         lock(&shell.0).confirmed = Confirmed::default();
         shell.maximize_on(None);
@@ -783,6 +806,34 @@ mod tests {
         service.apply(TaskbarSettings { scroll_volume: true, ..settings() });
         drop(service);
         assert_eq!(shell.steps(), [write(CLEAR, &[]), Step::Signal]);
+    }
+
+    #[test]
+    fn a_late_answer_takes_the_problem_away() {
+        let shell = Shell::new();
+        let late = Confirmed { look: Some("No answer.".into()), late: true, ..Default::default() };
+        lock(&shell.0).confirmed = late;
+        let world = shell.clone();
+        let supported = TaskbarStatus { supported: true, ..Default::default() };
+        let service = TaskbarService::with(settings(), supported, Arc::new(|| {}), move || world, |_| true);
+        let wait = |problem: Option<&str>| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while service.snapshot().problem.as_deref() != problem || service.snapshot().busy {
+                assert!(Instant::now() < end, "timed out");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(Some("No answer."));
+        shell.steps();
+        // Nothing is written while there's still none.
+        std::thread::sleep(LATE * 3);
+        assert_eq!(shell.steps(), []);
+        lock(&shell.0).confirmed = Confirmed::default();
+        wait(None);
+        assert_eq!(shell.steps(), [write(CLEAR, &[]), Step::Signal]);
+        // And not again.
+        std::thread::sleep(LATE * 3);
+        assert_eq!(shell.steps(), []);
     }
 
     #[test]
