@@ -13,7 +13,7 @@ use crate::fan_controller::FanKind;
 use crate::graphics::{GraphicsCardReading, GraphicsCardSensor, NvidiaSensor};
 use crate::hid::{HidBus, WindowsHidBus};
 use crate::overlapped::Event;
-use crate::pipe::{BoardLink, BoardPipeClient, HelperState};
+use crate::pipe::{BoardLink, BoardPipeClient, HelperState, OnlyLooks};
 use crate::settings::CoolingSettings;
 
 /// Whether Soltex is driving a device, and how.
@@ -114,6 +114,12 @@ impl CoolingParts {
             board: Box::new(BoardPipeClient::default()),
             clock: Arc::new(SystemClock::default()),
         }
+    }
+
+    /// The real devices, for a second copy of Soltex: with settings that [`CoolingSettings::only_read`] it drives nothing,
+    /// and never tells the helper to stop.
+    pub fn windows_only_read() -> Self {
+        Self { board: Box::new(OnlyLooks(Box::new(BoardPipeClient::default()))), ..Self::windows() }
     }
 }
 

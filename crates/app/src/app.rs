@@ -223,7 +223,8 @@ impl App {
         };
         self.use_security(Security::start(&self.data, self.separate, self.refresher(), Arc::new(report)));
         self.use_cooling_helper(Arc::new(WindowsHelperSetup::default()));
-        match CoolingService::start(CoolingParts::windows(), self.settings.get(&COOLING), self.refresher()) {
+        let parts = if self.separate { CoolingParts::windows_only_read() } else { CoolingParts::windows() };
+        match CoolingService::start(parts, self.cooling_settings(), self.refresher()) {
             Ok(service) => *lock(&self.cooling) = Some(Arc::new(service)),
             Err(error) => self.show(Tone::Warn, "Cooling", format!("Fan control could not start: {error}")),
         }
@@ -293,7 +294,7 @@ impl App {
     /// Gives every service what the settings file says now.
     pub fn follow_settings(&self) {
         if let Some(cooling) = self.cooling() {
-            cooling.apply(self.settings.get(&COOLING));
+            cooling.apply(self.cooling_settings());
         }
         if let Some(tools) = self.tools() {
             tools.apply(self.tools_settings());
@@ -371,7 +372,7 @@ impl App {
         (windows_description(), soltex_system::pc_facts())
     }
 
-    /// What drives the fans. `None` before [`Self::start`] and while quitting.
+    /// The service that drives the fans. `None` before [`Self::start`] and while quitting.
     pub fn cooling(&self) -> Option<Arc<CoolingService>> {
         lock(&self.cooling).clone()
     }
@@ -388,8 +389,14 @@ impl App {
     pub fn set_cooling(&self, settings: CoolingSettings) {
         self.set(&COOLING, settings);
         if let Some(cooling) = self.cooling() {
-            cooling.apply(self.settings.get(&COOLING));
+            cooling.apply(self.cooling_settings());
         }
+    }
+
+    /// What drives the fans. A separate profile leaves them to the installed copy.
+    fn cooling_settings(&self) -> CoolingSettings {
+        let settings = self.settings.get(&COOLING);
+        if self.separate { settings.only_read() } else { settings }
     }
 
     pub fn use_cooling_helper(&self, setup: Arc<dyn HelperSetup>) {

@@ -20,7 +20,7 @@ try {
 
     # Panic messages name source files. Without this they would hold the folders of whoever built it.
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-    $flags = @($env:RUSTFLAGS -split ' ' | Where-Object { $_ }) + "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$root=soltex"
+    $flags = @($env:RUSTFLAGS -split ' ' | Where-Object { $_ }) + "--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$root=soltex", "--remap-path-prefix=$($metadata.target_directory)=target"
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 
     cargo build --release --locked -p soltex-app -p soltex-taskbar-helper -p soltex-cooling-helper

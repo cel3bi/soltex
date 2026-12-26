@@ -80,6 +80,20 @@ fn new_settings_are_followed_and_dropping_it_leaves_the_case_fans_safe() {
 }
 
 #[test]
+fn a_second_copy_reads_and_leaves_the_helper_alone() {
+    let all = CoolingSettings { control_kraken: true, control_case_fans: true, control_board_fans: true, ..Default::default() }.only_read();
+    assert_eq!(all, CoolingSettings::default());
+    let (board, _) = FakeBoard::new();
+    let link = FakeLink::new(BoardController::new(Box::new(board), "2.0.0", Arc::new(SystemClock::default())), HelperState::Running);
+    let (controller, configures) = (Arc::clone(&link.controller), Arc::clone(&link.configures));
+    controller.configure(CoolingSettings { control_board_fans: true, ..Default::default() }.board_config());
+    let (mut looks, stop) = (OnlyLooks(Box::new(link)), Event::new().unwrap());
+    assert!(looks.read(&stop).is_some() && looks.configure(&all.board_config(), &stop));
+    assert_eq!(configures.load(Ordering::SeqCst), 0);
+    assert!(controller.config().enabled, "the other copy still drives them");
+}
+
+#[test]
 fn turning_a_task_off_lets_soltex_take_over() {
     let conflicts = FakeConflicts::default();
     lock(&conflicts.items).push(task_conflict());

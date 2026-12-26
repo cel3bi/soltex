@@ -92,6 +92,11 @@ impl Default for CoolingSettings {
 }
 
 impl CoolingSettings {
+    /// The same curves, driving nothing.
+    pub fn only_read(self) -> Self {
+        Self { control_kraken: false, control_case_fans: false, control_board_fans: false, ..self }
+    }
+
     /// What the cooling helper is asked to do.
     pub fn board_config(&self) -> BoardConfig {
         BoardConfig {

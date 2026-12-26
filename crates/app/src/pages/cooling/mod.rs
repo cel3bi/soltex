@@ -61,6 +61,14 @@ impl Page for CoolingPage {
             false,
             |_| {},
             |ui| {
+                if app.separate {
+                    notice(
+                        ui,
+                        Tone::Info,
+                        "This copy runs with a separate profile folder. It reads the fans, but doesn't drive them.",
+                        |_| {},
+                    );
+                }
                 self.messages(ui, app, &now);
                 let mut next = settings.clone();
                 preset(ui, &mut next);

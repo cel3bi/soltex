@@ -409,7 +409,9 @@ pub(crate) mod tests {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let path = std::env::temp_dir().join(format!("soltex-desktop-{}-{}", std::process::id(), NEXT.fetch_add(1, Order::Relaxed)));
             fs::create_dir_all(&path).unwrap();
-            Self(path)
+            // The temporary folder can have a short name, like RUNNER~1, and Windows answers with the long one.
+            let long = fs::canonicalize(&path).unwrap();
+            Self(PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\")))
         }
         pub fn file(&self, name: &str) -> String {
             let path = self.0.join(name);

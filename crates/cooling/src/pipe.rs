@@ -252,6 +252,21 @@ pub trait BoardLink: Send {
     fn configure(&mut self, config: &BoardConfig, stop: &Event) -> bool;
 }
 
+/// For a second copy of Soltex: reads what the helper reports, and leaves its config to the copy that drives the fans.
+pub struct OnlyLooks(pub Box<dyn BoardLink>);
+
+impl BoardLink for OnlyLooks {
+    fn state(&self) -> HelperState {
+        self.0.state()
+    }
+    fn read(&mut self, stop: &Event) -> Option<BoardReading> {
+        self.0.read(stop)
+    }
+    fn configure(&mut self, _: &BoardConfig, _: &Event) -> bool {
+        true
+    }
+}
+
 pub struct BoardPipeClient {
     pipe: String,
     installed: fn() -> bool,
