@@ -1565,6 +1565,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3057,6 +3059,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "image",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -3070,6 +3073,7 @@ dependencies = [
  "soltex-taskbar",
  "soltex-tools",
  "soltex-ui",
+ "soltex-vigil",
  "soltex-win",
  "windows 0.101.0",
  "winresource",
@@ -3201,26 +3205,6 @@ dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
-]
-
-[[package]]
-name = "soltex-vigil-cover"
-version = "2.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "soltex-win",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "soltex-vigil-signin"
-version = "2.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "soltex-win",
- "windows 0.101.0",
 ]
 
 [[package]]

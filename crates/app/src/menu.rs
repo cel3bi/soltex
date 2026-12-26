@@ -7,7 +7,7 @@ use soltex_ui::Tone;
 
 use crate::app::App;
 use crate::hub::Event;
-use crate::settings::Destination;
+use crate::settings::{Destination, HIDE_VIGIL};
 use crate::tray::Item;
 
 pub fn items(app: &Arc<App>) -> Vec<Item> {
@@ -17,6 +17,10 @@ pub fn items(app: &Arc<App>) -> Vec<Item> {
     };
     let mut items =
         vec![Item::action("Open Soltex", send(|| Event::Show)), Item::action("Audio", send(|| Event::Go(Destination::Audio, None)))];
+    if !app.settings.get(&HIDE_VIGIL) && app.can_lock() {
+        let locks = Arc::clone(app);
+        items.push(Item::action("Lock with Vigil", move || locks.lock_pc()));
+    }
     let audio = audio(app);
     if !audio.is_empty() {
         items.push(Item::Separator);

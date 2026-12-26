@@ -42,15 +42,22 @@ pub fn page<R>(ui: &mut Ui, title: &str, wide: bool, actions: impl FnOnce(&mut U
 pub fn section(ui: &mut Ui, title: &str, caption: &str) -> Response {
     let p = Palette::of(ui);
     ui.add_space(18.0);
+    let wide = |text: &str, font| ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER).size().x;
+    let beside = wide(title, fonts::semibold(fonts::SECTION)) + ui.spacing().item_spacing.x + wide(caption, fonts::regular(fonts::SMALL))
+        <= ui.available_width();
     let response = ui
         .horizontal(|ui| {
             let heading = ui.add(egui::Label::new(egui::RichText::new(title).font(fonts::semibold(fonts::SECTION)).color(p.bright)));
             ui.ctx().accesskit_node_builder(heading.id, |node| node.set_role(Role::Heading));
-            if !caption.is_empty() {
-                ui.add(egui::Label::new(egui::RichText::new(caption).font(fonts::regular(fonts::SMALL)).color(p.muted)).truncate());
+            if !caption.is_empty() && beside {
+                hint(ui, caption);
             }
         })
         .response;
+    if !caption.is_empty() && !beside {
+        ui.add_space(-4.0);
+        hint(ui, caption);
+    }
     ui.add_space(4.0);
     reveal_here(ui, title, response.rect);
     response
@@ -289,6 +296,24 @@ pub fn notice(ui: &mut Ui, tone: Tone, text: &str, action: impl FnOnce(&mut Ui))
         .response;
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
     ui.add_space(8.0);
+}
+
+/// Things side by side in equal parts, a gap apart. Unlike `Ui::columns`, text isn't stretched to both edges.
+pub fn columns<R>(ui: &mut Ui, count: usize, gap: f32, content: impl FnOnce(&mut [Ui]) -> R) -> R {
+    let (width, start) = (ui.available_width(), ui.cursor().min);
+    let each = (width - gap * (count as f32 - 1.0)) / count as f32;
+    let mut parts: Vec<Ui> = (0..count)
+        .map(|index| {
+            let rect = Rect::from_min_size(start + vec2(index as f32 * (each + gap), 0.0), vec2(each, ui.available_height()));
+            let mut part = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::LEFT)));
+            part.set_width(each);
+            part
+        })
+        .collect();
+    let result = content(&mut parts);
+    let height = parts.iter().map(|part| part.min_size().y).fold(0.0, f32::max);
+    ui.advance_cursor_after_rect(Rect::from_min_size(start, vec2(width, height)));
+    result
 }
 
 /// A block of page content with its own surface: a curve editor, a mixer strip.

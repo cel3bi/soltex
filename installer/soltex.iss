@@ -151,6 +151,8 @@ const
   { The key Setup writes for this AppId. }
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8E1F0C6A-5B3D-4A77-9F2E-1C4D6B8A0E52}_is1';
 
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
 var
   Upgrading: Boolean;
   DotNetVersion: Boolean;
@@ -264,10 +266,23 @@ begin
     Log('The cooling helper was not removed now: ' + SysErrorMessage(ResultCode));
 end;
 
+{ "Lock when I sign in" on the Vigil page. The separate Vigil app has the same entry for its own program: that one stays. }
+procedure RemoveVigilStart();
+var
+  Command: String;
+begin
+  if RegQueryStringValue(HKCU, RunKey, 'Vigil', Command)
+    and (Pos(Lowercase(ExpandConstant('{app}\{#AppExeName}')), Lowercase(Command)) > 0) then
+    RegDeleteValue(HKCU, RunKey, 'Vigil');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
+  begin
     RemoveCoolingHelper();
+    RemoveVigilStart();
+  end;
 end;
 
 function InitializeUninstall(): Boolean;

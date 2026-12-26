@@ -28,6 +28,7 @@ use crate::hub::{Event, Hub, lock};
 use crate::pages::Administrator;
 use crate::settings::{ACCENT, CONFIRM_QUIT, COOLING, DARK_MODE_SCHEDULE, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
 use crate::shortcuts::Favorites;
+use crate::vigil::Vigil;
 
 const MAXIMUM_EVENTS: usize = 200;
 /// What version 1.0 called its one taskbar look.
@@ -98,6 +99,7 @@ pub struct App {
     /// What the pages show in tests, where nothing reads this PC.
     #[cfg(test)]
     pub made_up: Mutex<MadeUp>,
+    pub(crate) vigil: Vigil,
     taskbar: Mutex<Option<TaskbarService>>,
     /// Shown while the taskbar service isn't running.
     pub taskbar_off: Mutex<TaskbarStatus>,
@@ -111,6 +113,7 @@ pub struct MadeUp {
     pub policies: Vec<PolicyFinding>,
     pub cooling: CoolingSnapshot,
     pub tools: ToolsSnapshot,
+    pub vigil: crate::vigil::MadeUp,
     /// What the next file dialog answers.
     pub picked: Vec<PathBuf>,
 }
@@ -170,6 +173,7 @@ impl App {
             notifications: OnceLock::new(),
             #[cfg(test)]
             made_up: Mutex::default(),
+            vigil: Vigil::default(),
             taskbar: Mutex::default(),
             taskbar_off: Mutex::new(taskbar_off),
         }
@@ -238,6 +242,7 @@ impl App {
             }
         };
         *lock(&self.dark_mode) = Some(DarkModeSchedule::start(self.dark_mode(), Arc::new(WindowsTheme), Arc::new(switched)));
+        self.start_vigil();
         // A separate profile never takes the real taskbar over from the copy that looks after it.
         if !self.separate {
             let hub = Arc::clone(&self.hub);
@@ -767,6 +772,7 @@ impl App {
         drop(watcher);
         let taskbar = lock(&self.taskbar).take();
         drop(taskbar);
+        self.stop_vigil();
         *lock(&self.shortcuts) = None;
         // Taken first: what the service still has to say needs the lock.
         let desktop = lock(&self.desktop).take();

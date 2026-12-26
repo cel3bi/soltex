@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 eframe.workspace = true
 egui.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 raw-window-handle = "0.6"
 serde.workspace = true
 serde_json.workspace = true
@@ -28,6 +29,7 @@ soltex-system.workspace = true
 soltex-taskbar.workspace = true
 soltex-tools.workspace = true
 soltex-ui.workspace = true
+soltex-vigil.workspace = true
 soltex-win.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

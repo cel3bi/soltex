@@ -344,7 +344,8 @@ fn quiet_list(ui: &mut Ui, plan: &mut [(&'static Setting, bool)]) {
     let lines: usize = areas.iter().map(|(_, entries)| entries.len() + 1).sum();
     let two = ui.available_width() > 620.0 && areas.len() > 1;
     let mut areas = areas.into_iter().peekable();
-    ui.columns(if two { 2 } else { 1 }, |columns| {
+    let gap = ui.spacing().item_spacing.x;
+    soltex_ui::columns(ui, if two { 2 } else { 1 }, gap, |columns| {
         let count = columns.len();
         for (column, ui) in columns.iter_mut().enumerate() {
             let mut used = 0;

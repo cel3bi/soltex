@@ -4,6 +4,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // Only Windows' own DLLs from its own folder, never one that was put next to the program.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon("assets/Soltex.ico");
     resource.set_manifest_file("assets/Soltex.manifest");

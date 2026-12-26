@@ -74,8 +74,7 @@ impl SoundTab {
         }
         let (output, input) = (&mut self.output, &mut self.input);
         let message = if ui.available_width() >= SIDE_BY_SIDE {
-            ui.spacing_mut().item_spacing.x = GAP;
-            ui.columns(2, |columns| {
+            soltex_ui::columns(ui, 2, GAP, |columns| {
                 let first = output.ui(&mut columns[0], app, audio, &sound.output);
                 first.or(input.ui(&mut columns[1], app, audio, &sound.input))
             })

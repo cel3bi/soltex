@@ -2,8 +2,9 @@ Soltex
 ======
 
 Soltex tidies up and personalizes Windows (taskbar, Start, File Explorer,
-privacy, desktop) and adds an audio mixer and a few everyday tools, with
-every change listed in History so you can undo it.
+privacy, desktop), with every change listed in History so you can undo it.
+It also has an audio mixer, fan control, Vigil (a lock for when you step
+away) and a few everyday tools.
 
 Requirements
 ------------
@@ -37,12 +38,16 @@ Settings, the change history and audio profiles are stored in:
 
     %LOCALAPPDATA%\Soltex
 
+Vigil's settings, and what it recorded while locked, are in
+%LOCALAPPDATA%\Vigil and Videos\Vigil.
+
 The history of Home > Full De-Windows (administrator) changes is kept
 where only administrators can change it:
 
     %ProgramData%\Soltex\System
 
-Nothing is sent over the internet. Soltex has no account and no telemetry.
+Soltex has no account and no telemetry. Vigil sends an alert only if you
+set one up, and only to the address you give it.
 
 Removing Soltex
 ---------------
@@ -62,10 +67,10 @@ uninstaller quits Soltex for you.
 4. Quit Soltex from the tray icon.
 5. Delete this folder.
 
-Your settings stay in %LOCALAPPDATA%\Soltex and in the registry key
-HKCU\Software\Soltex. To remove them too, sign out or restart Windows
-first (the taskbar helper stays loaded in File Explorer until then),
-then delete that folder and that key.
+Your settings stay in %LOCALAPPDATA%\Soltex, %LOCALAPPDATA%\Vigil and
+the registry key HKCU\Software\Soltex. To remove them too, sign out or
+restart Windows first (the taskbar helper stays loaded in File Explorer
+until then), then delete those folders and that key.
 
 If you used Full De-Windows, its change history stays in
 %ProgramData%\Soltex\System, so Soltex can still undo those changes
@@ -76,8 +81,7 @@ first (step 1) if you want them reversed.
 Soltex is free and open source under the GNU General Public License,
 version 3 or later (LICENSE.txt).
 It includes third-party components under their own licenses (among them
-RNNoise by Xiph.Org, BSD); see THIRD-PARTY-NOTICES.txt and the licenses
-folder.
+RNNoise by Xiph.Org, BSD); see THIRD-PARTY-NOTICES.txt.
 
 More information, source code and issue reports:
 https://github.com/cel3bi/soltex

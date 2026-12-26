@@ -20,6 +20,7 @@ mod shortcuts;
 mod startup;
 mod system;
 mod tray;
+mod vigil;
 mod window;
 
 use std::process::ExitCode;
@@ -37,7 +38,16 @@ use crate::tray::Tray;
 use crate::window::Closed;
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments == [args::LOCK] {
+        arguments = vec![soltex_vigil::VIGIL_ARGUMENT.to_owned(), args::LOCK.to_owned()];
+    }
+    if soltex_vigil::is_lock_request(&arguments) {
+        let code = soltex_vigil::run_lock(&arguments);
+        // Without a PIN nothing was locked: Vigil's page is where to choose one.
+        let page = args::Options { vigil: true, ..args::Options::default() };
+        return if code == soltex_vigil::NEEDS_SETUP { open(&page) } else { ExitCode::from(code as u8) };
+    }
     if soltex_customize::is_system_request(&arguments) {
         return ExitCode::from(soltex_customize::run_system_request(&arguments) as u8);
     }
@@ -53,7 +63,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match start(&options) {
+    open(&options)
+}
+
+fn open(options: &args::Options) -> ExitCode {
+    match start(options) {
         Ok(code) => code,
         Err(problem) => {
             crash::message(&format!("Soltex could not start: {problem}"), true);
@@ -82,7 +96,11 @@ fn start(options: &args::Options) -> Result<ExitCode, String> {
     let running = Instance::acquire(&name, move |command| command_from_later_launch(&inbox, command)).map_err(|error| error.to_string())?;
     let Some(running) = running else {
         let_running_copy_in_front();
-        let command = if options.audio { instance::AUDIO } else { instance::SHOW };
+        let command = match options {
+            args::Options { audio: true, .. } => instance::AUDIO,
+            args::Options { vigil: true, .. } => instance::VIGIL,
+            _ => instance::SHOW,
+        };
         if !instance::send(&name, command, Duration::from_secs(3)) {
             crash::message(
                 "The running copy of Soltex did not respond. Use its icon in the notification area to reopen or quit it.",
@@ -107,7 +125,11 @@ fn start(options: &args::Options) -> Result<ExitCode, String> {
         app.use_notifications(tray.speaker());
     }
 
-    let first = if options.audio { Some((Destination::Audio, None)) } else { None };
+    let first = match options {
+        args::Options { audio: true, .. } => Some((Destination::Audio, None)),
+        args::Options { vigil: true, .. } => Some((Destination::Vigil, None)),
+        _ => None,
+    };
     // With no tray icon a hidden start would leave nothing to click.
     let hidden = options.tray && tray.is_some();
     run(&app, tray.as_ref(), first, !hidden)?;
@@ -161,6 +183,10 @@ fn command_from_later_launch(hub: &Hub, command: u8) -> bool {
         }
         instance::AUDIO => {
             hub.send(Event::Go(Destination::Audio, None));
+            true
+        }
+        instance::VIGIL => {
+            hub.send(Event::Go(Destination::Vigil, None));
             true
         }
         instance::SHOW => {

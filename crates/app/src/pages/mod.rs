@@ -14,6 +14,7 @@ mod taskbar;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod vigil;
 mod windows;
 
 use std::sync::Arc;
@@ -42,6 +43,7 @@ pub fn all(app: &Arc<App>) -> Vec<Box<dyn Page>> {
         Box::new(windows::WindowsPage::default()),
         Box::new(audio::AudioPage::default()),
         Box::new(cooling::CoolingPage::default()),
+        Box::new(vigil::VigilPage::default()),
         Box::new(tools::ToolsPage::default()),
         Box::new(history::HistoryPage::default()),
         Box::new(settings::SettingsPage::new(app)),

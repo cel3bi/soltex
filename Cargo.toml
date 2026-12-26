@@ -29,7 +29,6 @@ soltex-system = { path = "crates/system" }
 soltex-desktop = { path = "crates/desktop" }
 soltex-tools = { path = "crates/tools" }
 soltex-vigil = { path = "crates/vigil" }
-soltex-vigil-signin = { path = "crates/vigil-signin" }
 
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"

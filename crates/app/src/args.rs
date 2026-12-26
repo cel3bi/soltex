@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+/// Locks the PC with Vigil, and does nothing else.
+pub const LOCK: &str = "--lock";
 /// Starts this program as the audio engine. Its other arguments are the engine's own.
 pub const AUDIO_HOST: &str = "--audio-host";
 
@@ -13,6 +15,8 @@ pub struct Options {
     pub tray: bool,
     /// Open the Audio page.
     pub audio: bool,
+    /// Open Vigil's page: there is no PIN to lock with yet. No option says this.
+    pub vigil: bool,
     /// Ask the running copy to quit, wait for it, and report how that went as the exit code.
     pub quit: bool,
 }

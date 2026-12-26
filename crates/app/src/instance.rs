@@ -40,6 +40,7 @@ use soltex_win::wide;
 pub const SHOW: u8 = 1;
 pub const QUIT: u8 = 2;
 pub const AUDIO: u8 = 3;
+pub const VIGIL: u8 = 4;
 const QUITTING: u8 = 1;
 const CANCELLED: u8 = 2;
 

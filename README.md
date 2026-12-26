@@ -107,7 +107,7 @@ Bug reports and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIB
 
 ## Privacy
 
-No telemetry, no account, no ads. Soltex sends nothing about you anywhere. The only things that leave your PC are the ones you set up: a Vigil alert goes to the link you paste in, and nowhere else.
+No telemetry, no account, no ads. Soltex sends nothing about you anywhere. The only things that leave your PC are the ones you set up: a Vigil alert goes to the link you paste in, and locking from Discord talks to Discord.
 
 ## Acknowledgements
 
