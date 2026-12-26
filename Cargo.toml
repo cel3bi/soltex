@@ -54,3 +54,7 @@ lto = "thin"
 codegen-units = 4
 strip = "symbols"
 panic = "unwind"
+
+# Its tests push hours of sound through the filters.
+[profile.dev.package.soltex-engine]
+opt-level = 2

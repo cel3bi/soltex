@@ -282,3 +282,57 @@ fn the_taskbar_look_is_saved_as_it_is_chosen() {
     window.click(Role::Switch, "Change the look when a window is maximized");
     assert!(window.app.taskbar().states.enabled(TaskbarState::MaximizedWindow));
 }
+
+#[test]
+fn home_shows_readings_protection_and_what_this_pc_is() {
+    use soltex_customize::PolicyFinding;
+    use soltex_system::{History, Memory, Network, Process, ProtectionSnapshot, Readings, Storage};
+    const GIB: u64 = 1 << 30;
+    let wave = |middle: f32, swing: f32| (0..60).map(|i| middle + swing * (i as f32 / 5.0).sin()).collect::<Vec<_>>();
+    let process = |id: u32, name: &str, cpu, memory| Process { id, name: name.to_owned(), cpu, memory };
+    let readings = Readings {
+        taken: Some(std::time::SystemTime::now()),
+        cpu: Some(23.4),
+        memory: Some(Memory { used: 21 * GIB, total: 64 * GIB }),
+        storage: Some(Storage { drive: "C:".to_owned(), free: 612 * GIB, total: 1862 * GIB }),
+        network: Some(Network { download: 2_400_000, upload: 180_000 }),
+        processes: Some(vec![process(4, "Browser", 6.1, 2 * GIB), process(9, "A video editor with a very long name indeed", 3.0, 5 * GIB)]),
+        history: History { cpu: wave(24.0, 12.0), memory: wave(33.0, 1.0), download: wave(1.6e6, 9e5), upload: wave(1e5, 5e4) },
+    };
+    let defender = soltex_system::DefenderStatus {
+        mode: Some("Normal".to_owned()),
+        antivirus: true,
+        real_time: true,
+        behavior: true,
+        cloud: Some(true),
+        tamper_protection: true,
+        updated: Some(std::time::SystemTime::now()),
+        version: Some("1.403.1.0".to_owned()),
+        ..Default::default()
+    };
+    let health = soltex_system::Health {
+        checked: std::time::SystemTime::now(),
+        windows: soltex_system::WindowsHealth::Good,
+        defender: Some(defender),
+    };
+    let prepare = |app: &App| {
+        let mut made_up = lock(&app.made_up);
+        made_up.readings = readings.clone();
+        made_up.policies = vec![
+            PolicyFinding { feature: "Cloud-delivered protection", effect: "Brand-new malware is caught later." },
+            PolicyFinding { feature: "SmartScreen for apps and files", effect: "Windows no longer warns before you run downloads." },
+        ];
+        made_up.protection = ProtectionSnapshot { good: Some(health.clone()), latest: Some(health.clone()), ..Default::default() };
+    };
+    let mut wide = window(vec2(1120.0, 1250.0), still(), Some(Destination::MyPc), prepare);
+    wide.shot("page-home");
+    assert!(wide.view.query_by_label("Processor: 23 %").is_some());
+    wide.click(Role::Button, "Open Busiest apps");
+    assert!(wide.view.query_by_label_contains("Browser: 6.1% processor").is_some());
+    wide.shot("page-home-apps");
+    wide.click(Role::Button, "Close Busiest apps");
+    wide.click(Role::Button, "Open 2 things could protect you better");
+    wide.shot("page-home-protection");
+    let mut narrow = window(vec2(460.0, 1500.0), still(), Some(Destination::MyPc), prepare);
+    narrow.shot("page-home-narrow");
+}

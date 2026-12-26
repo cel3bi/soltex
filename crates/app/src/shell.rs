@@ -67,6 +67,8 @@ pub struct Shell {
     app: Arc<App>,
     pages: Vec<Box<dyn Page>>,
     open: Destination,
+    /// The page that was drawn last, until it was told that it no longer is.
+    shown: Option<Destination>,
     search: Search,
     entries: Vec<Entry>,
 }
@@ -79,7 +81,7 @@ impl Shell {
             entries.extend(page.entries());
         }
         let open = start.unwrap_or_else(|| app.settings.get(&START_PAGE));
-        Self { app, pages, open, search: Search::default(), entries }
+        Self { app, pages, open, shown: None, search: Search::default(), entries }
     }
 
     #[cfg(test)]
@@ -93,6 +95,15 @@ impl Shell {
             soltex_ui::reveal(ctx, anchor);
         }
         ctx.request_repaint();
+    }
+
+    /// Tells the page on screen that it isn't any more.
+    pub fn leave(&mut self) {
+        if let Some(shown) = self.shown.take()
+            && let Some(page) = self.pages.iter_mut().find(|page| page.handles(shown))
+        {
+            page.hidden(&self.app);
+        }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -114,6 +125,10 @@ impl Shell {
         egui::CentralPanel::no_frame().frame(Frame::new().fill(p.canvas)).show(ui, |ui| {
             self.banner(ui);
             let app = Arc::clone(&self.app);
+            if self.shown != Some(self.open) {
+                self.leave();
+                self.shown = Some(self.open);
+            }
             if let Some(page) = self.pages.iter_mut().find(|page| page.handles(self.open)) {
                 ui.push_id(self.open, |ui| page.ui(ui, &app, self.open));
             }
@@ -181,6 +196,12 @@ impl Shell {
                 }
             });
         });
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        self.leave();
     }
 }
 

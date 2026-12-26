@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use soltex_cooling::CoolingSettings;
 
 use crate::hub::lock;
 
@@ -107,6 +108,7 @@ pub static CONFIRM_QUIT: Key<bool> = plain("ConfirmQuitWhileAudioRuns", || true)
 pub static REPORTED_DRIFT: Key<Option<String>> =
     Key::new("ReportedDrift", || None, |ids| ids.and_then(|ids| soltex_customize::normalize_ids(&ids)));
 pub static DARK_MODE_SCHEDULE: Key<bool> = plain("DarkModeSchedule", || false);
+pub static COOLING: Key<CoolingSettings> = Key::new("Cooling", CoolingSettings::default, CoolingSettings::normalize);
 pub static WINDOW: Key<Option<WindowPlace>> = plain("Window", || None);
 
 struct State {

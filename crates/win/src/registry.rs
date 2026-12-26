@@ -2,11 +2,13 @@
 
 use std::io;
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR,
+};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, REG_DWORD,
-    REG_EXPAND_SZ, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW,
-    RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY,
+    REG_DWORD, REG_EXPAND_SZ, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW,
+    RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -141,7 +143,17 @@ pub fn read_text(hive: Hive, path: &str, name: &str) -> Option<String> {
 pub fn write(hive: Hive, path: &str, name: &str, value: &Value) -> io::Result<()> {
     let mut key = HKEY::default();
     check(unsafe {
-        RegCreateKeyExW(hive.handle(), PCWSTR(wide(path).as_ptr()), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE | KEY_WOW64_64KEY, None, &mut key, None)
+        RegCreateKeyExW(
+            hive.handle(),
+            PCWSTR(wide(path).as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            None,
+            &mut key,
+            None,
+        )
     })?;
     let key = Key(key);
     let (kind, bytes) = value.encode();
@@ -181,7 +193,9 @@ pub fn subkeys(hive: Hive, path: &str) -> io::Result<Vec<String>> {
 
 /// Names of the values in `path`; empty when it isn't there.
 pub fn value_names(hive: Hive, path: &str) -> io::Result<Vec<String>> {
-    names(hive, path, 16_384, |key, index, buffer, length| unsafe { RegEnumValueW(key, index, Some(buffer), length, None, None, None, None) })
+    names(hive, path, 16_384, |key, index, buffer, length| unsafe {
+        RegEnumValueW(key, index, Some(buffer), length, None, None, None, None)
+    })
 }
 
 fn names(hive: Hive, path: &str, capacity: usize, next: impl Fn(HKEY, u32, PWSTR, *mut u32) -> WIN32_ERROR) -> io::Result<Vec<String>> {

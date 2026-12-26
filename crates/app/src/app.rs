@@ -6,13 +6,15 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use soltex_audio::Audio;
-use soltex_customize::{ChangeEngine, DriftMemory, DriftWatcher, RestartReminder, SystemChanges};
+use soltex_cooling::{CoolingParts, CoolingService, CoolingSettings, CoolingSnapshot, HelperSetup, WindowsHelperSetup};
+use soltex_customize::{ChangeEngine, DriftMemory, DriftWatcher, PolicyFinding, RestartReminder, SystemChanges, windows_description};
+use soltex_system::{Detail, Monitor, PcFacts, ProtectionSnapshot, Readings, Security, Severity, Watch};
 use soltex_taskbar::{TaskbarService, TaskbarSettings, TaskbarStatus};
 use soltex_ui::Tone;
 
 use crate::hub::{Event, Hub, lock};
 use crate::pages::Administrator;
-use crate::settings::{DARK_MODE_SCHEDULE, Destination, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
+use crate::settings::{COOLING, DARK_MODE_SCHEDULE, Destination, Key, REPORTED_DRIFT, Store, WELCOME_SHOWN};
 
 const MAXIMUM_EVENTS: usize = 200;
 /// What version 1.0 called its one taskbar look.
@@ -61,9 +63,25 @@ pub struct App {
     /// Whether a change waits for File Explorer to restart, on any page.
     pub explorer: Arc<RestartReminder>,
     audio: Mutex<Option<Arc<Audio>>>,
+    monitor: Mutex<Option<Monitor>>,
+    security: Mutex<Option<Arc<Security>>>,
+    cooling: Mutex<Option<Arc<CoolingService>>>,
+    cooling_helper: OnceLock<Arc<dyn HelperSetup>>,
+    /// What the pages show in tests, where nothing reads this PC.
+    #[cfg(test)]
+    pub made_up: Mutex<MadeUp>,
     taskbar: Mutex<Option<TaskbarService>>,
     /// Shown while the taskbar service isn't running.
     pub taskbar_off: Mutex<TaskbarStatus>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub struct MadeUp {
+    pub readings: Readings,
+    pub protection: ProtectionSnapshot,
+    pub policies: Vec<PolicyFinding>,
+    pub cooling: CoolingSnapshot,
 }
 
 /// What the settings file remembers for the watcher.
@@ -102,6 +120,12 @@ impl App {
             drift: Mutex::default(),
             explorer: Arc::default(),
             audio: Mutex::default(),
+            monitor: Mutex::default(),
+            security: Mutex::default(),
+            cooling: Mutex::default(),
+            cooling_helper: OnceLock::new(),
+            #[cfg(test)]
+            made_up: Mutex::default(),
             taskbar: Mutex::default(),
             taskbar_off: Mutex::new(taskbar_off),
         }
@@ -129,6 +153,22 @@ impl App {
         }
         let hub = Arc::clone(&self.hub);
         self.use_audio(Audio::new(&self.data.join("Audio"), Arc::new(move || hub.send(Event::Refresh))));
+        *lock(&self.monitor) = Some(Monitor::new(self.refresher()));
+        let app = Arc::downgrade(self);
+        let report = move |notice: soltex_system::Notice| {
+            let Some(app) = app.upgrade() else { return };
+            match notice.severity {
+                Severity::Information => app.log(Tone::Info, notice.area, notice.text),
+                Severity::Caution => app.show(Tone::Warn, notice.area, notice.text),
+                Severity::Critical => app.show(Tone::Bad, notice.area, notice.text),
+            }
+        };
+        *lock(&self.security) = Some(Arc::new(Security::start(&self.data, self.separate, self.refresher(), Arc::new(report))));
+        self.use_cooling_helper(Arc::new(WindowsHelperSetup::default()));
+        match CoolingService::start(CoolingParts::windows(), self.settings.get(&COOLING), self.refresher()) {
+            Ok(service) => *lock(&self.cooling) = Some(Arc::new(service)),
+            Err(error) => self.show(Tone::Warn, "Cooling", format!("Fan control could not start: {error}")),
+        }
         // A separate profile never takes the real taskbar over from the copy that looks after it.
         if !self.separate {
             let hub = Arc::clone(&self.hub);
@@ -141,6 +181,12 @@ impl App {
             let service = TaskbarService::start(self.taskbar(), &self.data, Arc::new(move || hub.send(Event::Refresh)), Arc::new(volume));
             *lock(&self.taskbar) = Some(service);
         }
+    }
+
+    /// Draws the open window again, from any thread.
+    fn refresher(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let hub = Arc::clone(&self.hub);
+        Arc::new(move || hub.send(Event::Refresh))
     }
 
     pub fn use_changes(&self, engine: Result<Arc<ChangeEngine>, String>) {
@@ -166,6 +212,83 @@ impl App {
     /// Devices, app volumes and Sonar. `None` before [`Self::start`] and while quitting.
     pub fn audio(&self) -> Option<Arc<Audio>> {
         lock(&self.audio).clone()
+    }
+
+    /// Keeps this PC's readings coming until the result is dropped. `None` before [`Self::start`].
+    pub fn watch(&self, detail: Detail) -> Option<Watch> {
+        lock(&self.monitor).as_ref().map(|monitor| monitor.watch(detail))
+    }
+
+    pub fn readings(&self) -> Arc<Readings> {
+        #[cfg(test)]
+        if lock(&self.monitor).is_none() {
+            return Arc::new(lock(&self.made_up).readings.clone());
+        }
+        lock(&self.monitor).as_ref().map(Monitor::snapshot).unwrap_or_default()
+    }
+
+    /// Protection, file checks and remote help. `None` before [`Self::start`] and while quitting.
+    pub fn security(&self) -> Option<Arc<Security>> {
+        lock(&self.security).clone()
+    }
+
+    pub fn protection(&self) -> ProtectionSnapshot {
+        #[cfg(test)]
+        if lock(&self.security).is_none() {
+            return lock(&self.made_up).protection.clone();
+        }
+        self.security().map(|security| security.protection()).unwrap_or_default()
+    }
+
+    /// Protection that a policy turned off, read from Windows now.
+    pub fn protection_policies(&self) -> Vec<PolicyFinding> {
+        #[cfg(test)]
+        if lock(&self.security).is_none() {
+            return lock(&self.made_up).policies.clone();
+        }
+        soltex_customize::protection_policies()
+    }
+
+    /// The version of Windows, and the PC under it.
+    pub fn about_pc(&self) -> (String, PcFacts) {
+        #[cfg(test)]
+        if lock(&self.monitor).is_none() {
+            let processor = "Example 9 9900X \u{B7} 24 logical processors".to_owned();
+            return (
+                "Windows 11 Pro 25H2 (build 26200.7462)".to_owned(),
+                PcFacts { computer: "DESK".to_owned(), processor, memory: Some(64 << 30) },
+            );
+        }
+        (windows_description(), soltex_system::pc_facts())
+    }
+
+    /// What drives the fans. `None` before [`Self::start`] and while quitting.
+    pub fn cooling(&self) -> Option<Arc<CoolingService>> {
+        lock(&self.cooling).clone()
+    }
+
+    pub fn cooling_snapshot(&self) -> CoolingSnapshot {
+        #[cfg(test)]
+        if lock(&self.cooling).is_none() {
+            return lock(&self.made_up).cooling.clone();
+        }
+        self.cooling().map(|cooling| cooling.snapshot()).unwrap_or_default()
+    }
+
+    /// Saves the choice and follows it from now on.
+    pub fn set_cooling(&self, settings: CoolingSettings) {
+        self.set(&COOLING, settings);
+        if let Some(cooling) = self.cooling() {
+            cooling.apply(self.settings.get(&COOLING));
+        }
+    }
+
+    pub fn use_cooling_helper(&self, setup: Arc<dyn HelperSetup>) {
+        let _ = self.cooling_helper.set(setup);
+    }
+
+    pub fn cooling_helper(&self) -> Option<Arc<dyn HelperSetup>> {
+        self.cooling_helper.get().cloned()
     }
 
     pub fn use_administrator(&self, administrator: Arc<dyn Administrator>) {
@@ -278,6 +401,12 @@ impl App {
         drop(taskbar);
         let audio = lock(&self.audio).take();
         drop(audio);
+        let cooling = lock(&self.cooling).take();
+        drop(cooling);
+        let security = lock(&self.security).take();
+        drop(security);
+        let monitor = lock(&self.monitor).take();
+        drop(monitor);
     }
 
     pub fn crash_folder(&self) -> PathBuf {

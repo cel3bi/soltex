@@ -1,6 +1,7 @@
 //! The pages.
 
 mod audio;
+mod cooling;
 mod dewindows;
 mod explorer;
 mod history;
@@ -25,6 +26,8 @@ pub trait Page {
     /// True when this draws `page`. One page can draw several.
     fn handles(&self, page: Destination) -> bool;
     fn ui(&mut self, ui: &mut Ui, app: &Arc<App>, page: Destination);
+    /// Another page was opened, or the window is minimized: stop what only the picture needs.
+    fn hidden(&mut self, _: &Arc<App>) {}
     /// What search can find here.
     fn entries(&self) -> Vec<Entry>;
 }
@@ -34,6 +37,7 @@ pub fn all(app: &Arc<App>) -> Vec<Box<dyn Page>> {
         Box::new(home::HomePage::default()),
         Box::new(windows::WindowsPage::default()),
         Box::new(audio::AudioPage::default()),
+        Box::new(cooling::CoolingPage::default()),
         Box::new(history::HistoryPage::default()),
         Box::new(settings::SettingsPage::new(app)),
     ]

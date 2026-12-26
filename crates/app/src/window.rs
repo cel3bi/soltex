@@ -151,6 +151,10 @@ impl eframe::App for Window {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if ui.input(|input| input.viewport().minimized == Some(true)) {
+            self.shell.leave();
+            return;
+        }
         self.shell.ui(ui);
         if self.cloaked {
             // A maximized window stays unseen until it has drawn itself once.

@@ -76,6 +76,7 @@ pub struct Row<'a> {
     anchor: Option<&'a str>,
     icon: Option<&'a str>,
     picture: Option<egui::TextureId>,
+    tint: Option<Color32>,
     indent: f32,
     line: bool,
     status: Option<(Color32, &'a str)>,
@@ -83,7 +84,7 @@ pub struct Row<'a> {
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Self { title, hint: "", anchor: None, icon: None, picture: None, indent: 0.0, line: true, status: None }
+        Self { title, hint: "", anchor: None, icon: None, picture: None, tint: None, indent: 0.0, line: true, status: None }
     }
     pub fn hint(mut self, hint: &'a str) -> Self {
         self.hint = hint;
@@ -96,6 +97,11 @@ impl<'a> Row<'a> {
     }
     pub fn icon(mut self, icon: &'a str) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// The colour of the icon, for one that says how things are.
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
         self
     }
     /// An app's own icon; `glyph` stands in while there is none.
@@ -125,10 +131,9 @@ impl<'a> Row<'a> {
         let id = ui.make_persistent_id(("row", anchor));
         let full = ui.available_width();
         let left = self.indent + if self.icon.is_some() { 36.0 } else { 0.0 };
-        // Measured with all the room there is, once for every width: a control may make do with less.
         let known: Option<(f32, Vec2)> = ui.ctx().data(|d| d.get_temp(id));
         let known = known.filter(|(width, _)| *width == full).map(|(_, size)| size);
-        let control_size = known.unwrap_or(vec2(full - left, 32.0));
+        let control_size = known.unwrap_or(vec2(120.0, 32.0));
         let stacked = full < STACK_BELOW && control_size.x > 110.0;
         let text_width = if stacked { full - left } else { (full - left - control_size.x - 24.0).max(120.0) };
         let layout = |text: &str, size: f32, color: Color32| ui.painter().layout(text.to_owned(), fonts::regular(size), color, text_width);
@@ -149,7 +154,13 @@ impl<'a> Row<'a> {
             let place = Rect::from_center_size(pos2(rect.left() + self.indent + 12.0, icon_y), Vec2::splat(24.0));
             ui.painter().image(picture, place, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         } else if let Some(glyph) = self.icon {
-            ui.painter().text(pos2(rect.left() + self.indent + 12.0, icon_y), Align2::CENTER_CENTER, glyph, fonts::icons(16.0), p.muted);
+            ui.painter().text(
+                pos2(rect.left() + self.indent + 12.0, icon_y),
+                Align2::CENTER_CENTER,
+                glyph,
+                fonts::icons(16.0),
+                self.tint.unwrap_or(p.muted),
+            );
         }
         let x = rect.left() + left;
         for (index, galley) in [Some(title), hint, status].into_iter().flatten().enumerate() {
@@ -165,13 +176,14 @@ impl<'a> Row<'a> {
             WidgetInfo::labeled(Role::Label, true, text)
         });
 
+        // The first time at a width, the control is measured with all the room there is: it may make do with less.
+        let room = if known.is_some() { control_size.x.min(full - left) } else { full - left };
+        // Only as high as the control, which would otherwise count the height of the words as its own.
         let control_rect = if stacked {
-            Rect::from_min_size(pos2(x, y + 8.0), vec2(control_size.x.min(full - left), control_size.y))
+            Rect::from_min_size(pos2(x, y + 8.0), vec2(room, control_size.y))
         } else {
-            Rect::from_min_max(
-                pos2(x + text_width.min(full - left - control_size.x), rect.top() + pad),
-                pos2(rect.right(), rect.bottom() - pad),
-            )
+            let top = rect.center().y - control_size.y / 2.0;
+            Rect::from_min_max(pos2(rect.right() - room, top), pos2(rect.right(), top + control_size.y))
         };
         // A fixed id: the keyboard stays on this control when a message appears above the row.
         let mut child = ui.new_child(UiBuilder::new().scope_id(id).max_rect(control_rect).layout(Layout::right_to_left(Align::Center)));
@@ -283,14 +295,16 @@ pub fn reading(ui: &mut Ui, value: &str, unit: &str, name: &str) -> Response {
     let big = ui.painter().layout_no_wrap(value.to_owned(), fonts::light(28.0), p.bright);
     let small = ui.painter().layout_no_wrap(unit.to_owned(), fonts::regular(fonts::SMALL), p.muted);
     let label = ui.painter().layout_no_wrap(name.to_owned(), fonts::regular(fonts::SMALL), p.muted);
-    let width = (big.size().x + 4.0 + small.size().x).max(label.size().x);
+    // Words without a number, such as "No fan", start where the name under them does.
+    let gap = if value.is_empty() { 0.0 } else { 4.0 };
+    let width = (big.size().x + gap + small.size().x).max(label.size().x);
     let (rect, response) = ui.allocate_exact_size(vec2(width, big.size().y + label.size().y), Sense::hover());
     let baseline = rect.top() + big.size().y;
     let big_width = big.size().x;
     ui.painter().galley(rect.min, big, p.bright);
-    ui.painter().galley(pos2(rect.left() + big_width + 4.0, baseline - small.size().y - 4.0), small, p.muted);
+    ui.painter().galley(pos2(rect.left() + big_width + gap, baseline - small.size().y - 4.0), small, p.muted);
     ui.painter().galley(pos2(rect.left(), baseline), label, p.muted);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {value} {unit}")));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{name}: {}", format!("{value} {unit}").trim())));
     response
 }
 

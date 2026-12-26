@@ -131,17 +131,18 @@ fn drag<T: Copy + Send + Sync + 'static>(
 ) -> Option<(usize, T, Pos2)> {
     let id = response.id.with("drag");
     let origin = ui.input(|input| input.pointer.press_origin());
-    if response.is_pointer_button_down_on() && ui.input(|input| input.pointer.primary_pressed() || input.pointer.secondary_pressed()) {
-        if let Some(hit) = origin.and_then(|at| nearest(places, *selected, at)) {
-            *selected = hit;
-        }
+    if response.is_pointer_button_down_on()
+        && ui.input(|input| input.pointer.primary_pressed() || input.pointer.secondary_pressed())
+        && let Some(hit) = origin.and_then(|at| nearest(places, *selected, at))
+    {
+        *selected = hit;
     }
     if response.drag_started_by(PointerButton::Primary) {
         ui.data_mut(|data| data.remove::<Drag<T>>(id));
-        if let Some(start) = origin {
-            if let Some(index) = nearest(places, *selected, start) {
-                ui.data_mut(|data| data.insert_temp(id, Drag { index, start, place: places[index], origin: values[index] }));
-            }
+        if let Some(start) = origin
+            && let Some(index) = nearest(places, *selected, start)
+        {
+            ui.data_mut(|data| data.insert_temp(id, Drag { index, start, place: places[index], origin: values[index] }));
         }
     }
     if !response.dragged_by(PointerButton::Primary) {
@@ -426,10 +427,10 @@ pub fn fan_editor(
                 }
             }
             None => {
-                if let Some(at) = response.interact_pointer_pos() {
-                    if let Some(index) = add_fan_point(points, plot.value(at).0.round() as i32, limits) {
-                        *selected = index;
-                    }
+                if let Some(at) = response.interact_pointer_pos()
+                    && let Some(index) = add_fan_point(points, plot.value(at).0.round() as i32, limits)
+                {
+                    *selected = index;
                 }
             }
         }
@@ -503,8 +504,9 @@ pub fn fan_editor(
             p.muted,
         );
     }
-    for index in 0..points.len().saturating_sub(1) {
-        let point = points[index];
+    // The last point is where full speed starts: it isn't moved, so it has no handle.
+    let movable = points.len().saturating_sub(1);
+    for (index, point) in points.iter().enumerate().take(movable) {
         let handle = Handle {
             at: plot.at(point.temperature as f32, point.duty as f32),
             label: &(index + 1).to_string(),
@@ -545,6 +547,19 @@ pub fn history(
     if points.len() > 1 {
         line(&ui.painter().with_clip_rect(rect), points, rect.bottom(), p.accent);
     }
+    response.widget_info(|| WidgetInfo::labeled(Role::GraphicsSymbol, true, name));
+    response
+}
+
+/// How much of something is in use, as a bar along the bottom. `part` goes from 0 to 1.
+pub fn used(ui: &mut Ui, name: &str, part: f32, size: egui::Vec2) -> Response {
+    let p = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 4.0), rect.max);
+    ui.painter().rect_filled(bar, 2, p.track);
+    let part = part.clamp(0.0, 1.0);
+    let lit = Rect::from_min_size(bar.min, vec2(bar.width() * part, bar.height()));
+    ui.painter().rect_filled(lit, 2, if part > 0.92 { p.warn } else { p.accent });
     response.widget_info(|| WidgetInfo::labeled(Role::GraphicsSymbol, true, name));
     response
 }

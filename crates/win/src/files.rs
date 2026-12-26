@@ -36,7 +36,8 @@ pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
     let (source, target) = (wide(from), wide(to));
     let mut wait = 10;
     loop {
-        let moved = unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
+        let moved =
+            unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
         match moved {
             Ok(()) => return Ok(()),
             Err(_) if wait <= 160 => {

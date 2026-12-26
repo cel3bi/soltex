@@ -6,11 +6,15 @@ use windows::core::{PCWSTR, Result};
 
 /// `purpose` is mixed in, so a blob made for one use can't be read as another.
 pub fn protect(data: &[u8], purpose: &[u8]) -> Result<Vec<u8>> {
-    run(data, purpose, |input, entropy, output| unsafe { CryptProtectData(input, PCWSTR::null(), entropy, None, None, CRYPTPROTECT_UI_FORBIDDEN, output) })
+    run(data, purpose, |input, entropy, output| unsafe {
+        CryptProtectData(input, PCWSTR::null(), entropy, None, None, CRYPTPROTECT_UI_FORBIDDEN, output)
+    })
 }
 
 pub fn unprotect(blob: &[u8], purpose: &[u8]) -> Result<Vec<u8>> {
-    run(blob, purpose, |input, entropy, output| unsafe { CryptUnprotectData(input, None, entropy, None, None, CRYPTPROTECT_UI_FORBIDDEN, output) })
+    run(blob, purpose, |input, entropy, output| unsafe {
+        CryptUnprotectData(input, None, entropy, None, None, CRYPTPROTECT_UI_FORBIDDEN, output)
+    })
 }
 
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
